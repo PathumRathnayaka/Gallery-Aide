@@ -1,0 +1,39 @@
+package com.example.offlinegallery.ui.detail
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.offlinegallery.domain.model.PhotoItem
+import com.example.offlinegallery.domain.repository.PhotoRepository
+import com.example.offlinegallery.domain.usecase.UpdateUserNotesUseCase
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** ViewModel backing the full-screen photo viewer and custom caption/notes editor. */
+@HiltViewModel
+class PhotoDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    photoRepository: PhotoRepository,
+    private val updateUserNotesUseCase: UpdateUserNotesUseCase
+) : ViewModel() {
+
+    private val mediaStoreId: Long = checkNotNull(savedStateHandle["mediaStoreId"])
+
+    val photo: StateFlow<PhotoItem?> = photoRepository.observePhoto(mediaStoreId)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null
+        )
+
+    /** Saves user-supplied notes/tags to Room and refreshes FTS5 + embedding vectors. */
+    fun saveUserNotes(notes: String) {
+        viewModelScope.launch {
+            updateUserNotesUseCase(mediaStoreId = mediaStoreId, notes = notes)
+        }
+    }
+}

@@ -1,0 +1,66 @@
+<resources>
+    <string name="app_name">Gallery Aide</string>
+    <string name="permission_title">Access Your Photos</string>
+    <string name="permission_rationale">Gallery Aide needs permission to read your device photos to display your gallery and index them privately on-device.</string>
+    <string name="permission_grant">Grant Photo Access</string>
+    <string name="permission_open_settings">Open Settings</string>
+    <string name="gallery_empty">No photos found on this device.</string>
+    <string name="indexing_status_format">Indexed %1$d / %2$d photos</string>
+    <string name="refresh_gallery">Refresh</string>
+
+    <!-- Gallery Grouping -->
+    <string name="group_by_date">By Date</string>
+    <string name="group_by_folder">By Folder</string>
+    <string name="unknown_folder">Other</string>
+
+    <!-- Photo Detail & Notes -->
+    <string name="photo_detail_title">Photo Info</string>
+    <string name="back">Back</string>
+    <string name="ai_description_label">AI Description</string>
+    <string name="ai_description_pending">AI description pending local indexing.</string>
+    <string name="user_notes_label">Custom Notes &amp; Tags</string>
+    <string name="user_notes_placeholder">Add people, places, or keywords…</string>
+    <string name="edit_description">Edit Description</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="file_info_label">File Details</string>
+
+    <!-- Model Setup & Download -->
+    <string name="model_setup_title">Offline AI Models</string>
+    <string name="model_setup_subtitle">Download local models once so search works 100% offline.</string>
+    <string name="model_setup_ready">Offline AI models verified and ready</string>
+    <string name="model_setup_banner_action">Setup</string>
+    <string name="model_download_start">Download Models</string>
+    <string name="model_download_resume">Resume Download</string>
+    <string name="model_download_pause">Pause</string>
+    <string name="model_download_retry">Retry</string>
+    <string name="model_wifi_only">Wi-Fi only downloads</string>
+    <string name="model_storage_format">Free internal storage: %1$s (need ~%2$s)</string>
+    <string name="model_storage_insufficient">Not enough free internal storage to download all AI models.</string>
+    <string name="download_notification_channel_name">AI Model Downloads</string>
+    <string name="download_notification_title">Downloading Offline AI Models</string>
+
+    <!-- Background Indexing & Settings -->
+    <string name="indexing_pause">Pause Indexing</string>
+    <string name="indexing_resume">Resume Indexing</string>
+    <string name="indexing_notification_channel_name">Background Photo Indexing</string>
+    <string name="indexing_notification_title">Indexing Photos Privately</string>
+    <string name="indexing_require_charging">Index only while charging</string>
+    <string name="settings_title">Offline AI Settings</string>
+
+    <!-- Search -->
+    <string name="search_title">Search Photos</string>
+    <string name="search_placeholder">Search e.g. \"person holding a camera\"</string>
+    <string name="search_recent">Recent Searches</string>
+    <string name="search_quick_filters">Quick Filters</string>
+    <string name="search_no_results">No matching photos found.</string>
+    <string name="search_empty_hint">Search your photos by objects, people, actions, or notes.</string>
+    <string name="search_clear">Clear</string>
+
+    <!-- Selection & Sharing -->
+    <string name="share">Share</string>
+    <string name="share_photos_chooser">Share photos via</string>
+    <string name="selected_count_format">%1$d selected</string>
+    <string name="clear_selection">Clear selection</string>
+    <string name="select_all">Select all</string>
+</resources>
