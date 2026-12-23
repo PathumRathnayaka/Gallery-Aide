@@ -3,6 +3,8 @@ package com.example.offlinegallery.ml.embedding
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.util.Log
+import android.os.Process
 import com.example.offlinegallery.data.modelmanager.ModelManifest
 import com.example.offlinegallery.data.modelmanager.ModelStorageManager
 import com.example.offlinegallery.ml.VectorMath
@@ -37,23 +39,28 @@ class BgeOnnxEmbedder @Inject constructor(
 
     override suspend fun embed(text: String): FloatArray = withContext(Dispatchers.Default) {
         lock.withLock {
-            ensureLoaded()
-            runInferenceLocked(text)
+            withBackgroundPriority {
+                ensureLoaded()
+                runInferenceLocked(text)
+            }
         }
     }
 
     override suspend fun embedBatch(texts: List<String>): List<FloatArray> = withContext(Dispatchers.Default) {
         if (texts.isEmpty()) return@withContext emptyList()
         lock.withLock {
-            ensureLoaded()
-            texts.map { text -> runInferenceLocked(text) }
+            withBackgroundPriority {
+                ensureLoaded()
+                texts.map { text -> runInferenceLocked(text) }
+            }
         }
     }
 
     override fun close() {
         ortSession?.close()
         ortSession = null
-        ortEnv?.close()
+        // OrtEnvironment.getEnvironment() returns the process-wide shared environment.
+        // Keep it alive across indexing micro-batches; only the per-model session is closed.
         ortEnv = null
         tokenizer = null
     }
@@ -68,15 +75,51 @@ class BgeOnnxEmbedder @Inject constructor(
         val modelFile = storageManager.getFinalFile(modelSpec)
         val tokenizerFile = storageManager.getFinalFile(tokenizerSpec)
 
-        val env = OrtEnvironment.getEnvironment()
-        val opts = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        check(modelFile.isFile && modelFile.length() > 0L) {
+            "bge-small ONNX file is missing or empty: ${modelFile.absolutePath}"
+        }
+        check(tokenizerFile.isFile && tokenizerFile.length() > 0L) {
+            "bge-small tokenizer file is missing or empty: ${tokenizerFile.absolutePath}"
         }
 
-        ortEnv = env
-        ortSession = env.createSession(modelFile.absolutePath, opts)
-        tokenizer = BertWordPieceTokenizer.fromFile(tokenizerFile)
+        withBackgroundPriority {
+            loadSessionAndTokenizer(modelFile, tokenizerFile)
+        }
+    }
+
+    private fun loadSessionAndTokenizer(modelFile: java.io.File, tokenizerFile: java.io.File) {
+        val env = OrtEnvironment.getEnvironment()
+        val opts = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 2))
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        }
+        var newSession: OrtSession? = null
+        try {
+            Log.i(TAG, "Loading bge-small ONNX=${modelFile.absolutePath} tokenizer=${tokenizerFile.absolutePath}")
+            newSession = env.createSession(modelFile.absolutePath, opts)
+            val newTokenizer = BertWordPieceTokenizer.fromFile(tokenizerFile)
+            ortEnv = env
+            ortSession = newSession
+            tokenizer = newTokenizer
+            newSession = null
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initialize bge-small ONNX session or tokenizer", e)
+            throw e
+        } finally {
+            newSession?.close()
+            opts.close()
+        }
+    }
+
+    private inline fun <T> withBackgroundPriority(block: () -> T): T {
+        val tid = Process.myTid()
+        val previousPriority = Process.getThreadPriority(tid)
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+        return try {
+            block()
+        } finally {
+            Process.setThreadPriority(previousPriority)
+        }
     }
 
     private fun runInferenceLocked(text: String): FloatArray {
@@ -111,6 +154,9 @@ class BgeOnnxEmbedder @Inject constructor(
             session.run(inputs).use { result ->
                 val rawOutput = result[0].value
                 val clsVector = extractClsEmbedding(rawOutput)
+                check(clsVector.size == VectorMath.EMBEDDING_DIM) {
+                    "bge-small returned ${clsVector.size} dimensions; expected ${VectorMath.EMBEDDING_DIM}."
+                }
                 VectorMath.l2Normalize(clsVector)
             }
         } finally {
@@ -127,12 +173,16 @@ class BgeOnnxEmbedder @Inject constructor(
                 when (firstBatch) {
                     is FloatArray -> firstBatch.copyOf()
                     is Array<*> -> (firstBatch.firstOrNull() as? FloatArray)?.copyOf()
-                        ?: FloatArray(VectorMath.EMBEDDING_DIM)
-                    else -> FloatArray(VectorMath.EMBEDDING_DIM)
+                        ?: throw IllegalStateException("Unexpected bge-small sequence output: ${firstBatch.firstOrNull()?.javaClass?.name}")
+                    else -> throw IllegalStateException("Unexpected bge-small batch output: ${firstBatch?.javaClass?.name}")
                 }
             }
             is FloatArray -> outputValue.copyOf()
-            else -> FloatArray(VectorMath.EMBEDDING_DIM)
+            else -> throw IllegalStateException("Unexpected bge-small ONNX output: ${outputValue?.javaClass?.name}")
         }
+    }
+
+    companion object {
+        private const val TAG = "BgeOnnxEmbedder"
     }
 }

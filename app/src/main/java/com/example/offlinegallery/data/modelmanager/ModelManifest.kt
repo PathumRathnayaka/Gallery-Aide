@@ -16,7 +16,7 @@ enum class ModelGroup {
  * @property downloadUrl Direct HTTPS download URL supporting HTTP Range requests.
  * @property approxSizeBytes Approximate file size used for storage preflight checks & UI estimates.
  * @property expectedSha256 Optional pinned lowercase 64-char SHA-256 digest. When null, the
- *   downloader falls back to validating any 64-char SHA-256 `X-Linked-ETag` LFS header if present.
+ *   downloader falls back to validating any 64-char digest `X-Linked-ETag` header if present.
  */
 data class ModelArtifactSpec(
     val id: String,
@@ -43,7 +43,9 @@ object ModelManifest {
             displayName = "SmolVLM-256M Instruct (Q8_0)",
             fileName = "SmolVLM-256M-Instruct-Q8_0.gguf",
             downloadUrl = "https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/resolve/main/SmolVLM-256M-Instruct-Q8_0.gguf?download=true",
-            approxSizeBytes = 175L * 1024L * 1024L
+            approxSizeBytes = 175L * 1024L * 1024L,
+            // Hugging Face Xet's ETag is not the file SHA-256; pin the published file checksum.
+            expectedSha256 = "2a31195d3769c0b0fd0a4906201666108834848db768af11de1d2cef7cd35e65"
         ),
         ModelArtifactSpec(
             id = "smolvlm_256m_mmproj",
@@ -51,7 +53,8 @@ object ModelManifest {
             displayName = "SmolVLM-256M Vision Projector (Q8_0)",
             fileName = "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf",
             downloadUrl = "https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/resolve/main/mmproj-SmolVLM-256M-Instruct-Q8_0.gguf?download=true",
-            approxSizeBytes = 104L * 1024L * 1024L
+            approxSizeBytes = 104L * 1024L * 1024L,
+            expectedSha256 = "7e943f7c53f0382a6fc41b6ee0c2def63ba4fded9ab8ed039cc9e2ab905e0edd"
         ),
         ModelArtifactSpec(
             id = "bge_small_onnx_q8",
@@ -59,7 +62,8 @@ object ModelManifest {
             displayName = "bge-small-en-v1.5 (INT8 ONNX)",
             fileName = "bge-small-en-v1.5-q8.onnx",
             downloadUrl = "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/main/onnx/model_quantized.onnx?download=true",
-            approxSizeBytes = 34L * 1024L * 1024L
+            approxSizeBytes = 34L * 1024L * 1024L,
+            expectedSha256 = "6c9c6101a956d62dfb5e7190c538226c0c5bb9cb27b651234b6df063ee7dbfe4"
         ),
         ModelArtifactSpec(
             id = "bge_small_tokenizer",

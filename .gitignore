@@ -1,6 +1,8 @@
 # Gradle
 .gradle/
 **/build/
+**/.cxx/
+**/.externalNativeBuild/
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/**/build/
 

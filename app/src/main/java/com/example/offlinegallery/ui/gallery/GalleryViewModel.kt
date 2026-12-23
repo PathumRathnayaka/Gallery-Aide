@@ -8,6 +8,7 @@ import com.example.offlinegallery.domain.model.IndexingStats
 import com.example.offlinegallery.domain.repository.PhotoRepository
 import com.example.offlinegallery.domain.usecase.SyncGalleryUseCase
 import com.example.offlinegallery.worker.PhotoIndexingScheduler
+import com.example.offlinegallery.worker.IndexingWorkSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +29,7 @@ data class GalleryUiState(
     val groupingMode: GalleryGroupingMode = GalleryGroupingMode.BY_DATE,
     val indexingStats: IndexingStats = IndexingStats(),
     val indexingPaused: Boolean = false,
+    val indexingWork: IndexingWorkSnapshot = IndexingWorkSnapshot(),
     val requireChargingForIndexing: Boolean = false,
     val isSyncing: Boolean = false,
     val errorMessage: String? = null
@@ -58,6 +60,7 @@ class GalleryViewModel @Inject constructor(
         selectedIds,
         photoRepository.observeIndexingStats(),
         preferencesRepository.preferences,
+        indexingScheduler.observeIndexingWork(),
         isSyncing,
         errorMessage
     ) { values ->
@@ -68,8 +71,9 @@ class GalleryViewModel @Inject constructor(
         val selected = values[2] as Set<Long>
         val stats = values[3] as IndexingStats
         val prefs = values[4] as com.example.offlinegallery.data.preferences.UserPreferences
-        val syncing = values[5] as Boolean
-        val error = values[6] as String?
+        val work = values[5] as IndexingWorkSnapshot
+        val syncing = values[6] as Boolean
+        val error = values[7] as String?
 
         GalleryUiState(
             sections = groupPhotos(photos = photos, mode = mode),
@@ -78,6 +82,7 @@ class GalleryViewModel @Inject constructor(
             groupingMode = mode,
             indexingStats = stats,
             indexingPaused = prefs.indexingPaused,
+            indexingWork = work,
             requireChargingForIndexing = prefs.requireChargingForIndexing,
             isSyncing = syncing,
             errorMessage = error

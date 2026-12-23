@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.work.WorkInfo
 import com.example.offlinegallery.R
 import com.example.offlinegallery.domain.model.IndexingStats
 import com.example.offlinegallery.ui.common.SelectablePhotoTile
@@ -74,6 +75,7 @@ import com.example.offlinegallery.ui.onboarding.ModelSetupBanner
 import com.example.offlinegallery.ui.onboarding.ModelSetupSheet
 import com.example.offlinegallery.ui.onboarding.ModelSetupUiState
 import com.example.offlinegallery.ui.onboarding.ModelSetupViewModel
+import com.example.offlinegallery.worker.IndexingWorkSnapshot
 
 /** Stateful route handling permissions, MediaStore sync, multi-select sharing, and model setup. */
 @Composable
@@ -297,6 +299,11 @@ fun GalleryScreen(
                 .padding(innerPadding)
         ) {
             if (uiState.isSyncing) {
+                Text(
+                    text = stringResource(R.string.gallery_scanning_photos),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                )
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
@@ -307,6 +314,12 @@ fun GalleryScreen(
                 groupingMode = uiState.groupingMode,
                 onToggleIndexingPaused = onToggleIndexingPaused,
                 onGroupingModeChange = onGroupingModeChange
+            )
+
+            IndexingWorkProgress(
+                work = uiState.indexingWork,
+                indexingPaused = uiState.indexingPaused,
+                requireCharging = uiState.requireChargingForIndexing
             )
 
             ModelSetupBanner(
@@ -345,6 +358,51 @@ fun GalleryScreen(
                     onPhotoLongClick = onPhotoLongClick,
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IndexingWorkProgress(
+    work: IndexingWorkSnapshot,
+    indexingPaused: Boolean,
+    requireCharging: Boolean
+) {
+    val state = work.state
+    val active = state == WorkInfo.State.RUNNING ||
+        state == WorkInfo.State.ENQUEUED ||
+        state == WorkInfo.State.BLOCKED
+
+    val message = when {
+        indexingPaused -> stringResource(R.string.indexing_paused_status)
+        state == WorkInfo.State.FAILED -> stringResource(
+            R.string.indexing_failed_status,
+            work.error ?: stringResource(R.string.indexing_unknown_error)
+        )
+        state == WorkInfo.State.CANCELLED -> stringResource(R.string.indexing_stopped_status)
+        state == WorkInfo.State.ENQUEUED || state == WorkInfo.State.BLOCKED -> stringResource(
+            if (requireCharging) R.string.indexing_waiting_charger else R.string.indexing_waiting_constraints
+        )
+        state == WorkInfo.State.RUNNING -> work.stage ?: stringResource(R.string.indexing_running_status)
+        else -> null
+    } ?: return
+
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (state == WorkInfo.State.FAILED) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (active && !indexingPaused) {
+            if (state == WorkInfo.State.RUNNING && work.total > 0) {
+                LinearProgressIndicator(
+                    progress = { (work.indexed.toFloat() / work.total).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
     }

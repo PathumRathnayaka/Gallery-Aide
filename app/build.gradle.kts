@@ -17,8 +17,15 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
+        ndk {
+            // Keep native artifacts for current Android phones and x86_64 emulators.
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    ndkVersion = "30.0.16248370"
 
     buildTypes {
         release {
@@ -43,13 +50,11 @@ android {
         compose = true
     }
 
-    // Automatically compile the native llama.cpp + mtmd JNI bridge when llama.cpp sources are present.
-    if (file("src/main/cpp/llama.cpp/CMakeLists.txt").exists()) {
-        externalNativeBuild {
-            cmake {
-                path = file("src/main/cpp/CMakeLists.txt")
-                version = "3.22.1"
-            }
+    // Build the pinned llama.cpp submodule, mtmd, and the SmolVLM JNI bridge.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "4.1.2"
         }
     }
 }

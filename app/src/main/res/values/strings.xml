@@ -6,6 +6,7 @@
     <string name="permission_open_settings">Open Settings</string>
     <string name="gallery_empty">No photos found on this device.</string>
     <string name="indexing_status_format">Indexed %1$d / %2$d photos</string>
+    <string name="gallery_scanning_photos">Scanning device photos</string>
     <string name="refresh_gallery">Refresh</string>
 
     <!-- Gallery Grouping -->
@@ -46,6 +47,13 @@
     <string name="indexing_notification_channel_name">Background Photo Indexing</string>
     <string name="indexing_notification_title">Indexing Photos Privately</string>
     <string name="indexing_require_charging">Index only while charging</string>
+    <string name="indexing_paused_status">Indexing paused</string>
+    <string name="indexing_running_status">Indexing photos</string>
+    <string name="indexing_waiting_constraints">Indexing queued; waiting for device constraints</string>
+    <string name="indexing_waiting_charger">Waiting for charger (turn off \"Index only while charging\" in Settings to run now)</string>
+    <string name="indexing_failed_status">Indexing failed: %1$s</string>
+    <string name="indexing_stopped_status">Indexing stopped</string>
+    <string name="indexing_unknown_error">unknown error</string>
     <string name="settings_title">Offline AI Settings</string>
 
     <!-- Search -->

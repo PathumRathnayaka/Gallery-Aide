@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -47,13 +48,35 @@ class PhotoIndexingWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        ensureNotificationChannel()
+        return try {
+            ensureNotificationChannel()
+            runIndexingWork()
+        } catch (ce: CancellationException) {
+            Log.w(TAG, "Photo indexing was cancelled", ce)
+            resetProcessingAfterFailure()
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "Photo indexing worker failed", e)
+            resetProcessingAfterFailure()
+            Result.failure(workDataOf(KEY_ERROR to describeFailure(e)))
+        } catch (e: LinkageError) {
+            Log.e(TAG, "Photo indexing native runtime failed to link", e)
+            resetProcessingAfterFailure()
+            Result.failure(workDataOf(KEY_ERROR to describeFailure(e)))
+        } finally {
+            closeEngine("VLM", imageCaptioner::close)
+            closeEngine("embedding", textEmbedder::close)
+        }
+    }
 
+    private suspend fun runIndexingWork(): Result {
         if (!storageManager.areAllModelsReady()) {
+            Log.w(TAG, "Skipping indexing because one or more model artifacts are not ready")
             return Result.success()
         }
 
         if (preferencesRepository.getSnapshot().indexingPaused) {
+            Log.i(TAG, "Skipping indexing because indexing is paused")
             return Result.success()
         }
 
@@ -71,6 +94,7 @@ class PhotoIndexingWorker @AssistedInject constructor(
             val total = photoDao.observeTotalCount().first()
             val indexed = photoDao.observeIndexedCount().first()
             setForeground(createForegroundInfo(indexed = indexed, total = total))
+            publishIndexingProgress(indexed, total, STAGE_CAPTIONING)
 
             photoDao.markPhotosProcessing(batch.map { it.mediaStoreId })
 
@@ -80,12 +104,8 @@ class PhotoIndexingWorker @AssistedInject constructor(
             } catch (ce: CancellationException) {
                 photoDao.resetStuckProcessingToPending()
                 throw ce
-            } catch (ise: IllegalStateException) {
-                // E.g. native libsmolvlm_jni.so not compiled/bundled yet.
-                photoDao.resetStuckProcessingToPending()
-                return Result.failure(workDataOf(KEY_ERROR to (ise.message ?: "VLM runtime unavailable")))
             } finally {
-                imageCaptioner.close()
+                closeEngine("VLM", imageCaptioner::close)
             }
 
             if (captioned.isEmpty()) {
@@ -94,14 +114,19 @@ class PhotoIndexingWorker @AssistedInject constructor(
 
             // Stage 2: Embed those captions with bge-small, persist to Room, then release ONNX RAM.
             try {
-                embedAndPersistBatch(captioned)
+                publishIndexingProgress(indexed, total, STAGE_EMBEDDING)
+                embedAndPersistBatch(captioned, total)
                 searchRepository.invalidateVectorCache()
             } catch (ce: CancellationException) {
                 photoDao.resetStuckProcessingToPending()
                 throw ce
             } finally {
-                textEmbedder.close()
+                closeEngine("embedding", textEmbedder::close)
             }
+        }
+
+        if (isStopped) {
+            Log.w(TAG, "WorkManager stopped PhotoIndexingWorker; pending work will be recovered on the next run")
         }
 
         return Result.success()
@@ -116,21 +141,25 @@ class PhotoIndexingWorker @AssistedInject constructor(
             }
             val bitmap = decodeDownsampledBitmap(Uri.parse(photo.contentUri), MAX_DECODE_DIMENSION)
             if (bitmap == null) {
+                Log.e(TAG, "Bitmap decoder returned null for photo id=${photo.mediaStoreId}, uri=${photo.contentUri}")
                 photoDao.markPhotoFailed(photo.mediaStoreId)
                 continue
             }
             try {
                 val caption = imageCaptioner.generateCaption(bitmap)
                 if (caption.isBlank()) {
+                    Log.e(TAG, "SmolVLM returned an empty caption for photo id=${photo.mediaStoreId}, name=${photo.displayName}")
                     photoDao.markPhotoFailed(photo.mediaStoreId)
                 } else {
                     results.add(photo to caption)
                 }
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (ise: IllegalStateException) {
-                throw ise
-            } catch (_: Exception) {
+            } catch (e: IllegalStateException) {
+                Log.e(TAG, "VLM runtime failed while captioning photo id=${photo.mediaStoreId}, name=${photo.displayName}", e)
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Captioning photo id=${photo.mediaStoreId}, name=${photo.displayName} failed", e)
                 photoDao.markPhotoFailed(photo.mediaStoreId)
             } finally {
                 if (!bitmap.isRecycled) {
@@ -141,7 +170,7 @@ class PhotoIndexingWorker @AssistedInject constructor(
         return results
     }
 
-    private suspend fun embedAndPersistBatch(captioned: List<Pair<PhotoEntity, String>>) {
+    private suspend fun embedAndPersistBatch(captioned: List<Pair<PhotoEntity, String>>, total: Int) {
         val now = System.currentTimeMillis()
         for ((photo, caption) in captioned) {
             val searchableText = listOfNotNull(caption, photo.userNotes)
@@ -155,12 +184,23 @@ class PhotoIndexingWorker @AssistedInject constructor(
                 embedding = blob,
                 indexedAt = now
             )
+            val indexed = photoDao.observeIndexedCount().first()
+            publishIndexingProgress(indexed, total, STAGE_EMBEDDING)
         }
     }
 
+    private suspend fun publishIndexingProgress(indexed: Int, total: Int, stage: String) {
+        setProgress(
+            workDataOf(
+                KEY_PROGRESS_INDEXED to indexed,
+                KEY_PROGRESS_TOTAL to total,
+                KEY_PROGRESS_STAGE to stage
+            )
+        )
+    }
+
     /** Decodes a photo directly to <= [maxDim]px in RAM without copying image files on disk. */
-    private fun decodeDownsampledBitmap(uri: Uri, maxDim: Int): Bitmap? =
-        runCatching {
+    private fun decodeDownsampledBitmap(uri: Uri, maxDim: Int): Bitmap? = try {
             val resolver = applicationContext.contentResolver
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val source = ImageDecoder.createSource(resolver, uri)
@@ -184,7 +224,32 @@ class PhotoIndexingWorker @AssistedInject constructor(
                 }
                 resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
             }
-        }.getOrNull()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to decode image uri=$uri", e)
+            null
+        }
+
+    private suspend fun resetProcessingAfterFailure() {
+        try {
+            photoDao.resetStuckProcessingToPending()
+        } catch (resetError: Exception) {
+            Log.e(TAG, "Failed to reset PROCESSING photos after worker failure", resetError)
+        }
+    }
+
+    private inline fun closeEngine(name: String, close: () -> Unit) {
+        try {
+            close()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to close $name engine", e)
+        }
+    }
+
+    private fun describeFailure(error: Throwable): String {
+        val root = generateSequence(error) { it.cause }.last()
+        val message = root.message?.takeIf { it.isNotBlank() } ?: root.javaClass.simpleName
+        return "${error.javaClass.simpleName}: $message".take(MAX_ERROR_LENGTH)
+    }
 
     private fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
         var inSampleSize = 1
@@ -231,9 +296,16 @@ class PhotoIndexingWorker @AssistedInject constructor(
         const val UNIQUE_WORK_NAME = "photo_indexing_work"
         const val PERIODIC_WORK_NAME = "photo_indexing_periodic_work"
         const val KEY_ERROR = "indexing_error"
+        const val KEY_PROGRESS_INDEXED = "indexing_progress_indexed"
+        const val KEY_PROGRESS_TOTAL = "indexing_progress_total"
+        const val KEY_PROGRESS_STAGE = "indexing_progress_stage"
         const val MICRO_BATCH_SIZE = 10
         private const val MAX_DECODE_DIMENSION = 512
         private const val CHANNEL_ID = "offline_gallery_photo_indexing"
         private const val NOTIFICATION_ID = 1002
+        private const val TAG = "PhotoIndexingWorker"
+        private const val MAX_ERROR_LENGTH = 2_000
+        private const val STAGE_CAPTIONING = "Captioning photos"
+        private const val STAGE_EMBEDDING = "Building search vectors"
     }
 }

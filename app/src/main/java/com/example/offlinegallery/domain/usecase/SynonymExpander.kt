@@ -46,22 +46,37 @@ class SynonymExpander @Inject constructor() {
                 terms.forEach { put(it, list) }
             }
 
-            register("bike", "motorcycle", "motorbike", "bicycle", "scooter")
-            register("person", "people", "man", "woman", "men", "women", "friends", "group")
-            register("people", "person", "man", "woman", "men", "women", "friends", "crowd")
-            register("man", "person", "people", "guy", "male")
-            register("woman", "person", "people", "lady", "female")
-            register("child", "kid", "boy", "girl", "children")
-            register("car", "vehicle", "automobile", "sedan", "suv", "truck")
-            register("camera", "dslr", "lens", "photography")
-            register("phone", "smartphone", "mobile", "cellphone")
-            register("dog", "puppy", "hound", "pet")
-            register("cat", "kitten", "feline", "pet")
+            register("bike", "bikes", "motorcycle", "motorcycles", "motorbike", "bicycle", "scooter")
+            register("person", "people", "man", "woman", "men", "women", "friends", "group", "crowd")
+            register("man", "person", "people", "guy", "male", "men")
+            register("woman", "person", "people", "lady", "female", "women")
+            register("child", "kid", "kids", "boy", "girl", "children")
+            register("car", "cars", "automobile", "sedan", "suv", "truck", "bus", "van")
+            register("camera", "cameras", "dslr", "lens", "photography")
+            register("phone", "phones", "smartphone", "mobile", "cellphone")
+            register("dog", "dogs", "puppy", "hound")
+            register("cat", "cats", "kitten", "feline")
             register("beach", "shore", "coast", "ocean", "sea", "sand")
-            register("outdoor", "outdoors", "outside", "nature", "park", "street")
-            register("indoor", "indoors", "inside", "room", "house")
-            register("food", "meal", "dish", "plate", "dinner", "lunch")
+            register("outdoor", "outdoors", "outside", "nature", "park", "street", "road", "sky", "tree", "trees")
+            register("indoor", "indoors", "inside", "room", "house", "building")
+            register("food", "meal", "dish", "plate", "dinner", "lunch", "breakfast")
             register("road", "street", "highway", "path")
+
+            // Broad category aliases (registered after specific terms so they are not overwritten)
+            val vehicleTerms = listOf(
+                "vehicle", "vehicles", "car", "cars", "automobile", "sedan",
+                "suv", "truck", "bus", "van", "bike", "bikes", "motorcycle",
+                "motorcycles", "motorbike", "bicycle", "scooter"
+            )
+            put("vehicle", vehicleTerms)
+            put("vehicles", vehicleTerms)
+
+            val petTerms = listOf(
+                "pet", "pets", "dog", "dogs", "puppy", "hound",
+                "cat", "cats", "kitten", "feline", "bird", "animal"
+            )
+            put("pet", petTerms)
+            put("pets", petTerms)
         }
     }
 }

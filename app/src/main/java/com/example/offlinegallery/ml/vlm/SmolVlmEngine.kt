@@ -1,6 +1,8 @@
 package com.example.offlinegallery.ml.vlm
 
 import android.graphics.Bitmap
+import android.os.Process
+import android.util.Log
 import com.example.offlinegallery.data.modelmanager.ModelManifest
 import com.example.offlinegallery.data.modelmanager.ModelStorageManager
 import kotlinx.coroutines.Dispatchers
@@ -34,17 +36,19 @@ class SmolVlmEngine @Inject constructor(
     override suspend fun generateCaption(bitmap: Bitmap): String = withContext(Dispatchers.Default) {
         val (rgbBytes, width, height) = bitmapToResizedRgb(bitmap, TARGET_INPUT_SIZE)
         lock.withLock {
-            ensureLoaded()
-            val raw = bridge.nativeCaptionRgb(
-                handlePtr = nativeHandle,
-                rgbBytes = rgbBytes,
-                width = width,
-                height = height,
-                prompt = CAPTION_PROMPT,
-                temperature = TEMPERATURE,
-                maxTokens = MAX_TOKENS
-            )
-            sanitizeCaption(raw)
+            withBackgroundPriority {
+                ensureLoaded()
+                val raw = bridge.nativeCaptionRgb(
+                    handlePtr = nativeHandle,
+                    rgbBytes = rgbBytes,
+                    width = width,
+                    height = height,
+                    prompt = CAPTION_PROMPT,
+                    temperature = TEMPERATURE,
+                    maxTokens = MAX_TOKENS
+                )
+                sanitizeCaption(raw)
+            }
         }
     }
 
@@ -67,18 +71,43 @@ class SmolVlmEngine @Inject constructor(
             try {
                 bridge.loadNativeLibrary()
                 libraryLoaded = true
-            } catch (ule: UnsatisfiedLinkError) {
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e(TAG, "Could not load libsmolvlm_jni.so for this device ABI", e)
                 throw IllegalStateException(
-                    "Native libsmolvlm_jni.so is not bundled. Place llama.cpp sources under app/src/main/cpp/llama.cpp and rebuild with Android NDK.",
-                    ule
+                    "Native libsmolvlm_jni.so is missing for this device ABI. Rebuild and reinstall the APK with native libraries enabled.",
+                    e
                 )
             }
         }
 
         val modelPath = storageManager.getFinalFile(modelSpec).absolutePath
         val mmprojPath = storageManager.getFinalFile(mmprojSpec).absolutePath
-        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-        nativeHandle = bridge.nativeInit(modelPath, mmprojPath, threads)
+        check(storageManager.getFinalFile(modelSpec).let { it.isFile && it.length() > 0L }) {
+            "SmolVLM model file is missing or empty: $modelPath"
+        }
+        check(storageManager.getFinalFile(mmprojSpec).let { it.isFile && it.length() > 0L }) {
+            "SmolVLM vision projector file is missing or empty: $mmprojPath"
+        }
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 2)
+        Log.i(TAG, "Loading SmolVLM model=$modelPath mmproj=$mmprojPath threads=$threads")
+        try {
+            nativeHandle = bridge.nativeInit(modelPath, mmprojPath, threads)
+            check(nativeHandle != 0L) { "JNI initialization returned an empty SmolVLM handle." }
+        } catch (e: Exception) {
+            Log.e(TAG, "SmolVLM JNI initialization failed (model=$modelPath, mmproj=$mmprojPath)", e)
+            throw e
+        }
+    }
+
+    private inline fun <T> withBackgroundPriority(block: () -> T): T {
+        val tid = Process.myTid()
+        val previousPriority = Process.getThreadPriority(tid)
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+        return try {
+            block()
+        } finally {
+            Process.setThreadPriority(previousPriority)
+        }
     }
 
     /** Resizes [source] to fit inside [targetSize]x[targetSize] RGB bytes and recycles any temporary copy. */
@@ -130,5 +159,6 @@ class SmolVlmEngine @Inject constructor(
             "Describe this photo in one clear, factual sentence. Mention the exact number of people if countable, what they are holding or doing, key objects (such as camera, motorcycle, car, phone), and the setting."
 
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private const val TAG = "SmolVlmEngine"
     }
 }

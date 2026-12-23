@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <android/log.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -12,6 +13,7 @@
 
 #define LOG_TAG "SmolVlmJni"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 
 namespace {
 
@@ -28,6 +30,7 @@ struct SmolVlmContext {
 };
 
 void throwJavaException(JNIEnv* env, const char* className, const std::string& message) {
+    LOGE("%s: %s", className, message.c_str());
     jclass exClass = env->FindClass(className);
     if (exClass != nullptr) {
         env->ThrowNew(exClass, message.c_str());
@@ -53,6 +56,8 @@ Java_com_example_offlinegallery_ml_vlm_NativeSmolVlmBridge_nativeInit(
     if (modelPathC) env->ReleaseStringUTFChars(modelPathJ, modelPathC);
     if (mmprojPathC) env->ReleaseStringUTFChars(mmprojPathJ, mmprojPathC);
 
+    LOGI("Initializing SmolVLM model=%s mmproj=%s", modelPath.c_str(), mmprojPath.c_str());
+    const auto initStart = std::chrono::steady_clock::now();
     llama_backend_init();
 
     auto handle = std::make_unique<SmolVlmContext>();
@@ -60,7 +65,8 @@ Java_com_example_offlinegallery_ml_vlm_NativeSmolVlmBridge_nativeInit(
     llama_model_params modelParams = llama_model_default_params();
     handle->model = llama_model_load_from_file(modelPath.c_str(), modelParams);
     if (!handle->model) {
-        throwJavaException(env, "java/lang/IllegalStateException", "Failed to load SmolVLM GGUF model.");
+        throwJavaException(env, "java/lang/IllegalStateException",
+                           "Failed to load SmolVLM GGUF model at " + modelPath);
         return 0;
     }
 
@@ -71,7 +77,8 @@ Java_com_example_offlinegallery_ml_vlm_NativeSmolVlmBridge_nativeInit(
 
     handle->ctx = llama_init_from_model(handle->model, ctxParams);
     if (!handle->ctx) {
-        throwJavaException(env, "java/lang/IllegalStateException", "Failed to create llama_context.");
+        throwJavaException(env, "java/lang/IllegalStateException",
+                           "Failed to create llama_context for model at " + modelPath);
         return 0;
     }
 
@@ -80,9 +87,15 @@ Java_com_example_offlinegallery_ml_vlm_NativeSmolVlmBridge_nativeInit(
     mtmdParams.n_threads = ctxParams.n_threads;
     handle->mtmd = mtmd_init_from_file(mmprojPath.c_str(), handle->model, mtmdParams);
     if (!handle->mtmd) {
-        throwJavaException(env, "java/lang/IllegalStateException", "Failed to load mmproj vision projector.");
+        throwJavaException(env, "java/lang/IllegalStateException",
+                           "Failed to load mmproj vision projector at " + mmprojPath);
         return 0;
     }
+
+    const auto initMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - initStart
+    ).count();
+    LOGI("SmolVLM initialized successfully in %lld ms", static_cast<long long>(initMs));
 
     return reinterpret_cast<jlong>(handle.release());
 }
@@ -110,11 +123,17 @@ Java_com_example_offlinegallery_ml_vlm_NativeSmolVlmBridge_nativeCaptionRgb(
     if (promptC) env->ReleaseStringUTFChars(promptJ, promptC);
 
     jsize byteLen = env->GetArrayLength(rgbBytesJ);
+    if (width <= 0 || height <= 0 ||
+        static_cast<int64_t>(width) * static_cast<int64_t>(height) * 3 != byteLen) {
+        throwJavaException(env, "java/lang/IllegalArgumentException",
+                           "RGB image byte count does not match its dimensions.");
+        return nullptr;
+    }
     std::vector<unsigned char> rgb(static_cast<size_t>(byteLen));
     env->GetByteArrayRegion(rgbBytesJ, 0, byteLen, reinterpret_cast<jbyte*>(rgb.data()));
 
     // Clear KV cache so each image is captioned independently.
-    llama_kv_self_clear(handle->ctx);
+    llama_memory_clear(llama_get_memory(handle->ctx), true);
 
     mtmd_bitmap* bitmap = mtmd_bitmap_init(
         static_cast<uint32_t>(width),
@@ -122,12 +141,20 @@ Java_com_example_offlinegallery_ml_vlm_NativeSmolVlmBridge_nativeCaptionRgb(
         rgb.data()
     );
     if (!bitmap) {
+        LOGE("mtmd_bitmap_init failed for %dx%d RGB image", width, height);
         throwJavaException(env, "java/lang/IllegalStateException", "Failed to create mtmd_bitmap.");
         return nullptr;
     }
 
+    const char* mediaMarker = mtmd_default_marker();
+    if (mediaMarker == nullptr) {
+        mtmd_bitmap_free(bitmap);
+        throwJavaException(env, "java/lang/IllegalStateException", "mtmd_default_marker returned null.");
+        return nullptr;
+    }
     const std::string formattedPrompt =
-        "<|im_start|>User:<image>" + userPrompt + "<end_of_utterance>\nAssistant:";
+        "<|im_start|>User:" + std::string(mediaMarker) + userPrompt +
+        "<end_of_utterance>\nAssistant:";
 
     mtmd_input_text inputText;
     inputText.text = formattedPrompt.c_str();
@@ -135,36 +162,53 @@ Java_com_example_offlinegallery_ml_vlm_NativeSmolVlmBridge_nativeCaptionRgb(
     inputText.parse_special = true;
 
     mtmd_input_chunks* chunks = mtmd_input_chunks_init();
+    if (chunks == nullptr) {
+        mtmd_bitmap_free(bitmap);
+        throwJavaException(env, "java/lang/IllegalStateException", "Failed to allocate mtmd input chunks.");
+        return nullptr;
+    }
     const mtmd_bitmap* bitmaps[] = { bitmap };
     int32_t tokStatus = mtmd_tokenize(handle->mtmd, chunks, &inputText, bitmaps, 1);
     mtmd_bitmap_free(bitmap);
 
     if (tokStatus != 0) {
         mtmd_input_chunks_free(chunks);
-        throwJavaException(env, "java/lang/IllegalStateException", "mtmd_tokenize failed.");
+        throwJavaException(env, "java/lang/IllegalStateException",
+                           "mtmd_tokenize failed with status " + std::to_string(tokStatus) +
+                           " using media marker " + mediaMarker);
         return nullptr;
     }
 
     llama_pos nPast = 0;
+    const auto evalStart = std::chrono::steady_clock::now();
     int32_t evalStatus = mtmd_helper_eval_chunks(
         handle->mtmd,
         handle->ctx,
         chunks,
         0,
         0,
-        512,
+        2048,
         true,
         &nPast
     );
     mtmd_input_chunks_free(chunks);
 
     if (evalStatus != 0) {
+        LOGE("mtmd_helper_eval_chunks failed with status %d", evalStatus);
         throwJavaException(env, "java/lang/IllegalStateException", "mtmd_helper_eval_chunks failed.");
         return nullptr;
     }
+    const auto evalMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - evalStart
+    ).count();
+    LOGI("Vision+prompt eval completed in %lld ms (nPast=%d)", static_cast<long long>(evalMs), static_cast<int>(nPast));
 
     auto samplerParams = llama_sampler_chain_default_params();
     llama_sampler* sampler = llama_sampler_chain_init(samplerParams);
+    if (!sampler) {
+        throwJavaException(env, "java/lang/IllegalStateException", "Failed to allocate llama sampler chain.");
+        return nullptr;
+    }
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature));
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(42));
 
@@ -191,6 +235,7 @@ Java_com_example_offlinegallery_ml_vlm_NativeSmolVlmBridge_nativeCaptionRgb(
     }
 
     llama_sampler_free(sampler);
+    LOGI("Generated caption (%zu chars): %s", generated.size(), generated.c_str());
     return env->NewStringUTF(generated.c_str());
 }
 
