@@ -17,7 +17,7 @@ import javax.inject.Inject
 @HiltViewModel
 class PhotoDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    photoRepository: PhotoRepository,
+    private val photoRepository: PhotoRepository,
     private val updateUserNotesUseCase: UpdateUserNotesUseCase
 ) : ViewModel() {
 
@@ -34,6 +34,14 @@ class PhotoDetailViewModel @Inject constructor(
     fun saveUserNotes(notes: String) {
         viewModelScope.launch {
             updateUserNotesUseCase(mediaStoreId = mediaStoreId, notes = notes)
+        }
+    }
+
+    /** Removes a photo deleted via MediaStore from Room and invalidates the vector cache. */
+    fun onPhotoDeleted(deletedIds: List<Long>) {
+        if (deletedIds.isEmpty()) return
+        viewModelScope.launch {
+            photoRepository.removeDeletedPhotos(deletedIds)
         }
     }
 }

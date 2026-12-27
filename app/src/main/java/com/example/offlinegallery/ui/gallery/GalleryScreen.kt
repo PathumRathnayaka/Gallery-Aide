@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -69,8 +70,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import com.example.offlinegallery.R
 import com.example.offlinegallery.domain.model.IndexingStats
+import com.example.offlinegallery.ui.common.DeleteTarget
 import com.example.offlinegallery.ui.common.SelectablePhotoTile
 import com.example.offlinegallery.ui.common.ShareHelper
+import com.example.offlinegallery.ui.common.rememberPhotoDeleteController
 import com.example.offlinegallery.ui.onboarding.ModelSetupBanner
 import com.example.offlinegallery.ui.onboarding.ModelSetupSheet
 import com.example.offlinegallery.ui.onboarding.ModelSetupUiState
@@ -122,6 +125,8 @@ fun GalleryRoute(
         viewModel.clearSelection()
     }
 
+    val launchDelete = rememberPhotoDeleteController(onDeleted = viewModel::onPhotosDeleted)
+
     GalleryScreen(
         hasPermission = hasPermission,
         uiState = uiState,
@@ -153,6 +158,15 @@ fun GalleryRoute(
                 .distinct()
                 .toList()
             ShareHelper.sharePhotos(context, selectedUris)
+        },
+        onDeleteSelected = {
+            val targets = uiState.sections.asSequence()
+                .flatMap { it.photos.asSequence() }
+                .filter { it.mediaStoreId in uiState.selectedPhotoIds }
+                .distinctBy { it.mediaStoreId }
+                .map { DeleteTarget(it.mediaStoreId, it.contentUri) }
+                .toList()
+            launchDelete(targets)
         },
         onSearchClick = onSearchClick,
         onOpenModelSetup = { showModelSheet = true },
@@ -199,6 +213,7 @@ fun GalleryScreen(
     onSelectAll: () -> Unit,
     onClearSelection: () -> Unit,
     onShareSelected: () -> Unit,
+    onDeleteSelected: () -> Unit,
     onSearchClick: () -> Unit,
     onOpenModelSetup: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -237,6 +252,12 @@ fun GalleryScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Share,
                                 contentDescription = stringResource(R.string.share)
+                            )
+                        }
+                        IconButton(onClick = onDeleteSelected) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.delete)
                             )
                         }
                     }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -51,8 +52,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.offlinegallery.R
 import com.example.offlinegallery.domain.model.SearchResult
+import com.example.offlinegallery.ui.common.DeleteTarget
 import com.example.offlinegallery.ui.common.SelectablePhotoTile
 import com.example.offlinegallery.ui.common.ShareHelper
+import com.example.offlinegallery.ui.common.rememberPhotoDeleteController
 import kotlin.math.roundToInt
 
 /** Stateful route for hybrid semantic + lexical photo search with multi-select sharing. */
@@ -68,6 +71,8 @@ fun SearchRoute(
     BackHandler(enabled = uiState.isSelectionMode) {
         viewModel.clearSelection()
     }
+
+    val launchDelete = rememberPhotoDeleteController(onDeleted = viewModel::onPhotosDeleted)
 
     SearchScreen(
         uiState = uiState,
@@ -93,6 +98,15 @@ fun SearchRoute(
                 .distinct()
                 .toList()
             ShareHelper.sharePhotos(context, uris)
+        },
+        onDeleteSelected = {
+            val targets = uiState.results
+                .asSequence()
+                .filter { it.photo.mediaStoreId in uiState.selectedPhotoIds }
+                .distinctBy { it.photo.mediaStoreId }
+                .map { DeleteTarget(it.photo.mediaStoreId, it.photo.contentUri) }
+                .toList()
+            launchDelete(targets)
         }
     )
 }
@@ -110,7 +124,8 @@ fun SearchScreen(
     onPhotoClick: (Long) -> Unit,
     onPhotoLongClick: (Long) -> Unit,
     onClearSelection: () -> Unit,
-    onShareSelected: () -> Unit
+    onShareSelected: () -> Unit,
+    onDeleteSelected: () -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -137,6 +152,12 @@ fun SearchScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Share,
                                 contentDescription = stringResource(R.string.share)
+                            )
+                        }
+                        IconButton(onClick = onDeleteSelected) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.delete)
                             )
                         }
                     }

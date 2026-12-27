@@ -83,6 +83,14 @@ class PhotoRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun removeDeletedPhotos(mediaStoreIds: List<Long>) {
+        if (mediaStoreIds.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            photoDao.deleteByIds(mediaStoreIds)
+            searchRepository.invalidateVectorCache()
+        }
+    }
+
     override fun observeIndexingStats(): Flow<IndexingStats> =
         combine(
             photoDao.observeTotalCount(),

@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
@@ -51,7 +52,9 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.example.offlinegallery.R
 import com.example.offlinegallery.domain.model.PhotoItem
+import com.example.offlinegallery.ui.common.DeleteTarget
 import com.example.offlinegallery.ui.common.ShareHelper
+import com.example.offlinegallery.ui.common.rememberPhotoDeleteController
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -66,21 +69,28 @@ fun PhotoDetailRoute(
     val context = LocalContext.current
     val photo by viewModel.photo.collectAsStateWithLifecycle()
 
+    val launchDelete = rememberPhotoDeleteController { deletedIds ->
+        viewModel.onPhotoDeleted(deletedIds)
+        onBack()
+    }
+
     PhotoDetailScreen(
         photo = photo,
         onBack = onBack,
         onShare = { item -> ShareHelper.sharePhotos(context, listOf(item.contentUri)) },
+        onDelete = { item -> launchDelete(listOf(DeleteTarget(item.mediaStoreId, item.contentUri))) },
         onSaveNotes = viewModel::saveUserNotes
     )
 }
 
-/** Full-screen photo viewer with sharing, an info bottom sheet, and custom notes editor. */
+/** Full-screen photo viewer with sharing, delete, an info bottom sheet, and custom notes editor. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotoDetailScreen(
     photo: PhotoItem?,
     onBack: () -> Unit,
     onShare: (PhotoItem) -> Unit,
+    onDelete: (PhotoItem) -> Unit,
     onSaveNotes: (String) -> Unit
 ) {
     var showInfoSheet by remember { mutableStateOf(false) }
@@ -116,6 +126,12 @@ fun PhotoDetailScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Share,
                                 contentDescription = stringResource(R.string.share)
+                            )
+                        }
+                        IconButton(onClick = { onDelete(photo) }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.delete)
                             )
                         }
                         IconButton(onClick = { showEditDialog = true }) {

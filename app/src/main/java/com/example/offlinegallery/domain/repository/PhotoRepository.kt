@@ -11,5 +11,6 @@ interface PhotoRepository {
     fun observePhoto(mediaStoreId: Long): Flow<PhotoItem?>
     fun observeIndexingStats(): Flow<IndexingStats>
     suspend fun updateUserNotes(mediaStoreId: Long, userNotes: String?)
+    suspend fun removeDeletedPhotos(mediaStoreIds: List<Long>)
     suspend fun syncGallery(): SyncResult
 }

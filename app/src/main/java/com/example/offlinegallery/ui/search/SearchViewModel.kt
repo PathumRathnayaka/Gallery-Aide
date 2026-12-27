@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.offlinegallery.data.preferences.UserPreferencesRepository
 import com.example.offlinegallery.domain.model.SearchResult
+import com.example.offlinegallery.domain.repository.PhotoRepository
 import com.example.offlinegallery.domain.repository.SearchRepository
 import com.example.offlinegallery.domain.usecase.HybridSearchUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -43,6 +44,7 @@ data class SearchUiState(
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val hybridSearchUseCase: HybridSearchUseCase,
+    private val photoRepository: PhotoRepository,
     private val searchRepository: SearchRepository,
     private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
@@ -129,6 +131,16 @@ class SearchViewModel @Inject constructor(
 
     fun clearSelection() {
         selectedIdsFlow.value = emptySet()
+    }
+
+    fun onPhotosDeleted(mediaStoreIds: List<Long>) {
+        if (mediaStoreIds.isEmpty()) return
+        val deletedSet = mediaStoreIds.toSet()
+        selectedIdsFlow.value = selectedIdsFlow.value - deletedSet
+        resultsFlow.value = resultsFlow.value.filterNot { it.photo.mediaStoreId in deletedSet }
+        viewModelScope.launch {
+            photoRepository.removeDeletedPhotos(mediaStoreIds)
+        }
     }
 
     fun clearRecentSearches() {

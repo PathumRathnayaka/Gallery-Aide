@@ -41,7 +41,7 @@ data class GalleryUiState(
 /** ViewModel managing MediaStore observation, sync, indexing controls, and reactive gallery sections. */
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
-    photoRepository: PhotoRepository,
+    private val photoRepository: PhotoRepository,
     preferencesRepository: UserPreferencesRepository,
     private val syncGalleryUseCase: SyncGalleryUseCase,
     private val mediaStoreObserver: MediaStoreObserver,
@@ -130,6 +130,14 @@ class GalleryViewModel @Inject constructor(
 
     fun clearSelection() {
         selectedIds.value = emptySet()
+    }
+
+    fun onPhotosDeleted(mediaStoreIds: List<Long>) {
+        if (mediaStoreIds.isEmpty()) return
+        selectedIds.value = selectedIds.value - mediaStoreIds.toSet()
+        viewModelScope.launch {
+            photoRepository.removeDeletedPhotos(mediaStoreIds)
+        }
     }
 
     fun toggleIndexingPaused() {

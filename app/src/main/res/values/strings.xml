@@ -71,4 +71,8 @@
     <string name="selected_count_format">%1$d selected</string>
     <string name="clear_selection">Clear selection</string>
     <string name="select_all">Select all</string>
+    <string name="delete">Delete</string>
+    <string name="delete_confirm_title">Delete photos?</string>
+    <string name="delete_confirm_message">Selected photos will be permanently deleted from your device.</string>
+    <string name="delete_failed">Could not delete selected photos.</string>
 </resources>
