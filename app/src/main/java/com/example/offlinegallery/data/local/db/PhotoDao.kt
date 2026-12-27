@@ -34,9 +34,23 @@ data class PhotoEmbeddingRow(
     override fun hashCode(): Int = 31 * mediaStoreId.hashCode() + embedding.contentHashCode()
 }
 
+/** Logical payload sizes in bytes, excluding SQLite page and index overhead. */
+data class IndexPayloadSize(
+    @ColumnInfo(name = "caption_bytes") val captionBytes: Long,
+    @ColumnInfo(name = "embedding_bytes") val embeddingBytes: Long,
+    @ColumnInfo(name = "indexed_count") val indexedCount: Long
+)
+
 /** Room DAO for photo metadata, indexing queue state, and FTS5 lexical search. */
 @Dao
 interface PhotoDao {
+    @Query("""
+        SELECT COALESCE(SUM(length(CAST(caption AS BLOB))), 0) AS caption_bytes,
+               COALESCE(SUM(length(embedding)), 0) AS embedding_bytes,
+               COUNT(CASE WHEN index_status = :indexedStatus THEN 1 END) AS indexed_count
+        FROM photos
+    """)
+    suspend fun getIndexPayloadSize(indexedStatus: IndexStatus = IndexStatus.INDEXED): IndexPayloadSize
 
     @Query("SELECT * FROM photos ORDER BY date_added DESC")
     fun observeAllPhotos(): Flow<List<PhotoEntity>>

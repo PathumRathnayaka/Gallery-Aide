@@ -87,6 +87,7 @@ fun GalleryRoute(
     onPhotoClick: (Long, List<Long>) -> Unit,
     onSearchClick: () -> Unit,
     onVideosClick: () -> Unit,
+    onSettingsClick: () -> Unit,
     viewModel: GalleryViewModel = hiltViewModel(),
     modelSetupViewModel: ModelSetupViewModel = hiltViewModel()
 ) {
@@ -94,7 +95,6 @@ fun GalleryRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val modelSetupState by modelSetupViewModel.uiState.collectAsStateWithLifecycle()
     var showModelSheet by remember { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
 
     val mediaPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -173,7 +173,7 @@ fun GalleryRoute(
         onSearchClick = onSearchClick,
         onVideosClick = onVideosClick,
         onOpenModelSetup = { showModelSheet = true },
-        onOpenAiSettings = { showSettingsDialog = true },
+        onOpenAiSettings = onSettingsClick,
         onToggleIndexingPaused = viewModel::toggleIndexingPaused,
         onStartOrResumeModelDownload = modelSetupViewModel::startOrResumeDownload,
         onPauseModelDownload = modelSetupViewModel::pauseDownload
@@ -189,15 +189,6 @@ fun GalleryRoute(
         )
     }
 
-    if (showSettingsDialog) {
-        OfflineAiSettingsDialog(
-            wifiOnlyDownload = modelSetupState.wifiOnlyDownload,
-            requireChargingForIndexing = uiState.requireChargingForIndexing,
-            onWifiOnlyChanged = modelSetupViewModel::setWifiOnly,
-            onRequireChargingChanged = viewModel::setRequireChargingForIndexing,
-            onDismiss = { showSettingsDialog = false }
-        )
-    }
 }
 
 /** Stateless gallery UI displaying search entry, selection sharing, indexing controls, and grouped grid. */
@@ -496,56 +487,6 @@ private fun IndexingStatusStrip(
             }
         }
     }
-}
-
-@Composable
-private fun OfflineAiSettingsDialog(
-    wifiOnlyDownload: Boolean,
-    requireChargingForIndexing: Boolean,
-    onWifiOnlyChanged: (Boolean) -> Unit,
-    onRequireChargingChanged: (Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.settings_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.model_wifi_only),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(checked = wifiOnlyDownload, onCheckedChange = onWifiOnlyChanged)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.indexing_require_charging),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = requireChargingForIndexing,
-                        onCheckedChange = onRequireChargingChanged
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.save))
-            }
-        }
-    )
 }
 
 @Composable

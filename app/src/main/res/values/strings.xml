@@ -65,7 +65,21 @@
     <string name="indexing_failed_status">Indexing failed: %1$s</string>
     <string name="indexing_stopped_status">Indexing stopped</string>
     <string name="indexing_unknown_error">unknown error</string>
-    <string name="settings_title">Offline AI Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_page_title">Settings</string>
+    <string name="offline_ai_settings">Offline AI</string>
+    <string name="offline_ai_summary">Model downloads and background indexing</string>
+    <string name="index_storage_title">Indexing storage</string>
+    <string name="index_storage_summary">View caption, search index and model storage</string>
+    <string name="indexed_photos_count">%1$d photos indexed</string>
+    <string name="caption_storage">Caption data</string>
+    <string name="embedding_storage">Search vectors</string>
+    <string name="database_storage">Gallery database</string>
+    <string name="model_storage">AI model files</string>
+    <string name="storage_explanation">Caption and vector sizes are logical data sizes included in the database. The database also contains metadata and the keyword index. Model files are stored separately. Original photos are excluded.</string>
+    <string name="storage_load_failed">Could not measure storage. Please try again.</string>
+    <string name="feature_storage_total">Database and models total</string>
+    <string name="refresh_storage">Refresh storage</string>
 
     <!-- Search -->
     <string name="search_title">Search Photos</string>
