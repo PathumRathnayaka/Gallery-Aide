@@ -83,7 +83,7 @@ import com.example.offlinegallery.worker.IndexingWorkSnapshot
 /** Stateful route handling permissions, MediaStore sync, multi-select sharing, and model setup. */
 @Composable
 fun GalleryRoute(
-    onPhotoClick: (Long) -> Unit,
+    onPhotoClick: (Long, List<Long>) -> Unit,
     onSearchClick: () -> Unit,
     viewModel: GalleryViewModel = hiltViewModel(),
     modelSetupViewModel: ModelSetupViewModel = hiltViewModel()
@@ -144,7 +144,7 @@ fun GalleryRoute(
             if (uiState.isSelectionMode) {
                 viewModel.togglePhotoSelection(mediaStoreId)
             } else {
-                onPhotoClick(mediaStoreId)
+                onPhotoClick(mediaStoreId, uiState.sections.flatMap { it.photos }.map { it.mediaStoreId })
             }
         },
         onPhotoLongClick = viewModel::togglePhotoSelection,

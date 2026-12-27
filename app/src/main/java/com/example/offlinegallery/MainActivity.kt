@@ -24,15 +24,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             OfflineGalleryTheme {
                 val navController = rememberNavController()
+                val openPhoto: (Long, List<Long>) -> Unit = { id, ids ->
+                    navController.navigate("detail/$id")
+                    navController.currentBackStackEntry?.savedStateHandle?.set("viewerIds", ids.toLongArray())
+                }
                 NavHost(
                     navController = navController,
                     startDestination = ROUTE_GALLERY
                 ) {
                     composable(ROUTE_GALLERY) {
                         GalleryRoute(
-                            onPhotoClick = { mediaStoreId ->
-                                navController.navigate("detail/$mediaStoreId")
-                            },
+                            onPhotoClick = openPhoto,
                             onSearchClick = {
                                 navController.navigate(ROUTE_SEARCH)
                             }
@@ -41,9 +43,7 @@ class MainActivity : ComponentActivity() {
                     composable(ROUTE_SEARCH) {
                         SearchRoute(
                             onBack = { navController.popBackStack() },
-                            onPhotoClick = { mediaStoreId ->
-                                navController.navigate("detail/$mediaStoreId")
-                            }
+                            onPhotoClick = openPhoto
                         )
                     }
                     composable(
@@ -51,8 +51,9 @@ class MainActivity : ComponentActivity() {
                         arguments = listOf(
                             navArgument("mediaStoreId") { type = NavType.LongType }
                         )
-                    ) {
+                    ) { entry ->
                         PhotoDetailRoute(
+                            viewerIds = entry.savedStateHandle.get<LongArray>("viewerIds"),
                             onBack = { navController.popBackStack() }
                         )
                     }

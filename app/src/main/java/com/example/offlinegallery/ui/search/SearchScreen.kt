@@ -62,7 +62,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SearchRoute(
     onBack: () -> Unit,
-    onPhotoClick: (Long) -> Unit,
+    onPhotoClick: (Long, List<Long>) -> Unit,
     viewModel: SearchViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -85,7 +85,7 @@ fun SearchRoute(
             if (uiState.isSelectionMode) {
                 viewModel.togglePhotoSelection(mediaStoreId)
             } else {
-                onPhotoClick(mediaStoreId)
+                onPhotoClick(mediaStoreId, uiState.results.map { it.photo.mediaStoreId })
             }
         },
         onPhotoLongClick = viewModel::togglePhotoSelection,

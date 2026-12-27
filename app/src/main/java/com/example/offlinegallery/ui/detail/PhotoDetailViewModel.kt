@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.offlinegallery.domain.model.PhotoItem
 import com.example.offlinegallery.domain.repository.PhotoRepository
 import com.example.offlinegallery.domain.usecase.UpdateUserNotesUseCase
+import com.example.offlinegallery.worker.PhotoIndexingScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,20 +19,21 @@ import javax.inject.Inject
 class PhotoDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val photoRepository: PhotoRepository,
-    private val updateUserNotesUseCase: UpdateUserNotesUseCase
+    private val updateUserNotesUseCase: UpdateUserNotesUseCase,
+    private val indexingScheduler: PhotoIndexingScheduler
 ) : ViewModel() {
 
-    private val mediaStoreId: Long = checkNotNull(savedStateHandle["mediaStoreId"])
+    val initialPhotoId: Long = checkNotNull(savedStateHandle["mediaStoreId"])
 
-    val photo: StateFlow<PhotoItem?> = photoRepository.observePhoto(mediaStoreId)
+    val photos: StateFlow<List<PhotoItem>> = photoRepository.observePhotos()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = null
+            initialValue = emptyList()
         )
 
     /** Saves user-supplied notes/tags to Room and refreshes FTS5 + embedding vectors. */
-    fun saveUserNotes(notes: String) {
+    fun saveUserNotes(mediaStoreId: Long, notes: String) {
         viewModelScope.launch {
             updateUserNotesUseCase(mediaStoreId = mediaStoreId, notes = notes)
         }
@@ -42,6 +44,13 @@ class PhotoDetailViewModel @Inject constructor(
         if (deletedIds.isEmpty()) return
         viewModelScope.launch {
             photoRepository.removeDeletedPhotos(deletedIds)
+        }
+    }
+
+    fun onCroppedPhotoSaved() {
+        viewModelScope.launch {
+            photoRepository.syncGallery()
+            indexingScheduler.scheduleIfReady()
         }
     }
 }

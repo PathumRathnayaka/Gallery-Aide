@@ -16,6 +16,13 @@
 
     <!-- Photo Detail & Notes -->
     <string name="photo_detail_title">Photo Info</string>
+    <string name="crop_photo">Crop photo</string>
+    <string name="edit_photo">Edit</string>
+    <string name="more">More</string>
+    <string name="crop_save_copy">Save copy</string>
+    <string name="crop_load_failed">Could not load the photo.</string>
+    <string name="crop_save_failed">Could not save the cropped photo.</string>
+    <string name="crop_saved">Cropped photo saved</string>
     <string name="back">Back</string>
     <string name="ai_description_label">AI Description</string>
     <string name="ai_description_pending">AI description pending local indexing.</string>
