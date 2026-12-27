@@ -12,6 +12,8 @@ import androidx.navigation.navArgument
 import com.example.offlinegallery.ui.detail.PhotoDetailRoute
 import com.example.offlinegallery.ui.gallery.GalleryRoute
 import com.example.offlinegallery.ui.search.SearchRoute
+import com.example.offlinegallery.ui.video.VideoGalleryRoute
+import com.example.offlinegallery.ui.video.VideoPlayerRoute
 import com.example.offlinegallery.ui.theme.OfflineGalleryTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -35,6 +37,7 @@ class MainActivity : ComponentActivity() {
                     composable(ROUTE_GALLERY) {
                         GalleryRoute(
                             onPhotoClick = openPhoto,
+                            onVideosClick = { navController.navigate(ROUTE_VIDEOS) },
                             onSearchClick = {
                                 navController.navigate(ROUTE_SEARCH)
                             }
@@ -44,6 +47,21 @@ class MainActivity : ComponentActivity() {
                         SearchRoute(
                             onBack = { navController.popBackStack() },
                             onPhotoClick = openPhoto
+                        )
+                    }
+                    composable(ROUTE_VIDEOS) {
+                        VideoGalleryRoute(
+                            onBack = { navController.popBackStack() },
+                            onVideoClick = { id -> navController.navigate("video/$id") }
+                        )
+                    }
+                    composable(
+                        route = ROUTE_VIDEO,
+                        arguments = listOf(navArgument("videoId") { type = NavType.LongType })
+                    ) { entry ->
+                        VideoPlayerRoute(
+                            videoId = checkNotNull(entry.arguments).getLong("videoId"),
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable(
@@ -66,5 +84,7 @@ class MainActivity : ComponentActivity() {
         const val ROUTE_GALLERY = "gallery"
         const val ROUTE_SEARCH = "search"
         const val ROUTE_DETAIL = "detail/{mediaStoreId}"
+        const val ROUTE_VIDEOS = "videos"
+        const val ROUTE_VIDEO = "video/{videoId}"
     }
 }

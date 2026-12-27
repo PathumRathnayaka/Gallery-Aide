@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">Gallery Aide</string>
+    <string name="videos">Videos</string>
+    <string name="video_permission">Allow video access to browse and play device videos.</string>
+    <string name="video_empty">No accessible videos found.</string>
+    <string name="video_load_failed">Could not play this video. Its format may not be supported.</string>
     <string name="permission_title">Access Your Photos</string>
     <string name="permission_rationale">Gallery Aide needs permission to read your device photos to display your gallery and index them privately on-device.</string>
     <string name="permission_grant">Grant Photo Access</string>

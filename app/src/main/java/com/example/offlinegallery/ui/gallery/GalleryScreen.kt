@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,6 +86,7 @@ import com.example.offlinegallery.worker.IndexingWorkSnapshot
 fun GalleryRoute(
     onPhotoClick: (Long, List<Long>) -> Unit,
     onSearchClick: () -> Unit,
+    onVideosClick: () -> Unit,
     viewModel: GalleryViewModel = hiltViewModel(),
     modelSetupViewModel: ModelSetupViewModel = hiltViewModel()
 ) {
@@ -169,6 +171,7 @@ fun GalleryRoute(
             launchDelete(targets)
         },
         onSearchClick = onSearchClick,
+        onVideosClick = onVideosClick,
         onOpenModelSetup = { showModelSheet = true },
         onOpenAiSettings = { showSettingsDialog = true },
         onToggleIndexingPaused = viewModel::toggleIndexingPaused,
@@ -215,6 +218,7 @@ fun GalleryScreen(
     onShareSelected: () -> Unit,
     onDeleteSelected: () -> Unit,
     onSearchClick: () -> Unit,
+    onVideosClick: () -> Unit,
     onOpenModelSetup: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onToggleIndexingPaused: () -> Unit,
@@ -266,6 +270,9 @@ fun GalleryScreen(
                 TopAppBar(
                     title = { Text(text = stringResource(R.string.app_name)) },
                     actions = {
+                        IconButton(onClick = onVideosClick) {
+                            Icon(Icons.Outlined.VideoLibrary, contentDescription = stringResource(R.string.videos))
+                        }
                         if (hasPermission) {
                             IconButton(onClick = onSearchClick) {
                                 Icon(
