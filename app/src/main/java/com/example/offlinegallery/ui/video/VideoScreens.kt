@@ -68,7 +68,7 @@ import kotlinx.coroutines.withContext
 
 private data class DeviceVideo(val id: Long, val uri: Uri, val name: String?, val durationMs: Long)
 
-private fun videoUri(id: Long): Uri =
+internal fun videoUri(id: Long): Uri =
     ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
 
 private fun canReadVideos(context: Context): Boolean {
@@ -199,58 +199,3 @@ private fun VideoTile(video: DeviceVideo, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun VideoPlayerRoute(videoId: Long, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val player = remember(context, videoId) { VideoView(context) }
-    var position by rememberSaveable(videoId) { mutableIntStateOf(0) }
-    var shouldPlay by rememberSaveable(videoId) { mutableStateOf(true) }
-    var failed by remember(videoId) { mutableStateOf(false) }
-    DisposableEffect(player, lifecycle) {
-        val controller = MediaController(context)
-        controller.setAnchorView(player)
-        player.setMediaController(controller)
-        player.setOnPreparedListener {
-            if (position > 0) player.seekTo(position)
-            if (shouldPlay) player.start()
-        }
-        player.setOnCompletionListener { shouldPlay = false; position = 0 }
-        player.setOnErrorListener { _, _, _ -> failed = true; true }
-        fun startPlayer() { player.setVideoURI(videoUri(videoId)) }
-        fun stopPlayer() {
-            position = player.currentPosition.coerceAtLeast(0)
-            shouldPlay = player.isPlaying
-            player.stopPlayback()
-        }
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> startPlayer()
-                Lifecycle.Event.ON_STOP -> stopPlayer()
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            player.stopPlayback()
-        }
-    }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.videos)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
-                }
-            )
-        },
-        containerColor = Color.Black
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-            AndroidView(factory = { player }, modifier = Modifier.fillMaxSize())
-            if (failed) Text(stringResource(R.string.video_load_failed), color = Color.White, modifier = Modifier.padding(16.dp))
-        }
-    }
-}
