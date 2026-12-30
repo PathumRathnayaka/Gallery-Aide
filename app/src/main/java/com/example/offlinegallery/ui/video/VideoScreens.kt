@@ -98,11 +98,20 @@ private fun scanVideos(context: Context): List<DeviceVideo> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideoGalleryRoute(onBack: () -> Unit, onVideoClick: (Long) -> Unit) {
+fun VideoGalleryRoute(
+    onBack: () -> Unit, onVideoClick: (Long) -> Unit, onVideoOpen: (Uri) -> Unit,
+    bottomBar: @Composable () -> Unit = {}
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var refresh by remember { mutableIntStateOf(0) }
     var permitted by remember { mutableStateOf(canReadVideos(context)) }
+    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            onVideoOpen(uri)
+        }
+    }
     DisposableEffect(lifecycle, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -126,11 +135,16 @@ fun VideoGalleryRoute(onBack: () -> Unit, onVideoClick: (Long) -> Unit) {
             }
         } else null
     }
-    Scaffold(topBar = {
+    Scaffold(bottomBar = bottomBar, topBar = {
         TopAppBar(
             title = { Text(stringResource(R.string.videos)) },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
+            },
+            actions = {
+                TextButton(onClick = { openFile.launch(arrayOf("video/*")) }) {
+                    Text(stringResource(R.string.open_video_file))
+                }
             }
         )
     }) { padding ->
@@ -142,6 +156,7 @@ fun VideoGalleryRoute(onBack: () -> Unit, onVideoClick: (Long) -> Unit) {
                     modifier = Modifier.padding(24.dp)
                 ) {
                     Text(stringResource(R.string.video_permission))
+                    Button(onClick = { openFile.launch(arrayOf("video/*")) }) { Text(stringResource(R.string.open_video_file)) }
                     Button(onClick = {
                         val permissions = when {
                             Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
@@ -155,7 +170,22 @@ fun VideoGalleryRoute(onBack: () -> Unit, onVideoClick: (Long) -> Unit) {
                     }) { Text(stringResource(R.string.permission_open_settings)) }
                 }
                 videos == null -> CircularProgressIndicator()
-                videos!!.isEmpty() -> Text(stringResource(R.string.video_empty))
+                videos!!.isEmpty() -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    Text(stringResource(R.string.video_empty))
+                    Button(onClick = { openFile.launch(arrayOf("video/*")) }) { Text(stringResource(R.string.open_video_file)) }
+                    if (Build.VERSION.SDK_INT >= 33) TextButton(onClick = {
+                        val permissions = if (Build.VERSION.SDK_INT >= 34)
+                            arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                        else arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+                        permission.launch(permissions)
+                    }) { Text(stringResource(R.string.video_access)) }
+                    TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}"))) }) { Text(stringResource(R.string.permission_open_settings)) }
+                }
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(112.dp),
                     modifier = Modifier.fillMaxSize(),

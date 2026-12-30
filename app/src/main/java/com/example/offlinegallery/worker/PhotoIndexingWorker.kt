@@ -2,7 +2,9 @@ package com.example.offlinegallery.worker
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -17,6 +19,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.example.offlinegallery.R
+import com.example.offlinegallery.MainActivity
 import com.example.offlinegallery.data.local.db.PhotoDao
 import com.example.offlinegallery.data.local.db.entities.PhotoEntity
 import com.example.offlinegallery.data.modelmanager.ModelStorageManager
@@ -25,6 +28,13 @@ import com.example.offlinegallery.domain.repository.SearchRepository
 import com.example.offlinegallery.ml.VectorMath
 import com.example.offlinegallery.ml.embedding.TextEmbedder
 import com.example.offlinegallery.ml.vlm.ImageCaptioner
+import com.example.offlinegallery.ml.ocr.OfflineTextRecognizer
+import com.example.offlinegallery.ml.ocr.OcrText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -44,10 +54,12 @@ class PhotoIndexingWorker @AssistedInject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val imageCaptioner: ImageCaptioner,
     private val textEmbedder: TextEmbedder,
+    private val ocr: OfflineTextRecognizer,
     private val searchRepository: SearchRepository
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        if (!workerLock.tryLock()) return Result.retry()
         return try {
             ensureNotificationChannel()
             runIndexingWork()
@@ -64,17 +76,14 @@ class PhotoIndexingWorker @AssistedInject constructor(
             resetProcessingAfterFailure()
             Result.failure(workDataOf(KEY_ERROR to describeFailure(e)))
         } finally {
+            closeEngine("OCR", ocr::close)
             closeEngine("VLM", imageCaptioner::close)
             closeEngine("embedding", textEmbedder::close)
+            workerLock.unlock()
         }
     }
 
     private suspend fun runIndexingWork(): Result {
-        if (!storageManager.areAllModelsReady()) {
-            Log.w(TAG, "Skipping indexing because one or more model artifacts are not ready")
-            return Result.success()
-        }
-
         if (preferencesRepository.getSnapshot().indexingPaused) {
             Log.i(TAG, "Skipping indexing because indexing is paused")
             return Result.success()
@@ -82,13 +91,45 @@ class PhotoIndexingWorker @AssistedInject constructor(
 
         // Recover any rows stranded in PROCESSING from a previous killed process.
         photoDao.resetStuckProcessingToPending()
+        setForeground(createForegroundInfo(photoDao.observeIndexedCount().first(), photoDao.observeTotalCount().first()))
 
         while (!isStopped) {
             if (preferencesRepository.getSnapshot().indexingPaused) {
                 break
             }
 
+            val ocrBatch = photoDao.getOcrBatch(OCR_BATCH_SIZE)
+            if (ocrBatch.isNotEmpty()) {
+                publishIndexingProgress(photoDao.observeIndexedCount().first(), photoDao.observeTotalCount().first(), STAGE_OCR)
+            }
+            for (photo in ocrBatch) {
+                currentCoroutineContext().ensureActive()
+                if (isStopped || preferencesRepository.getSnapshot().indexingPaused) break
+                try {
+                    val bitmap = withContext(Dispatchers.IO) {
+                        decodeDownsampledBitmap(Uri.parse(photo.contentUri), OCR_MAX_DIMENSION)
+                    } ?: error("Unable to decode image for OCR")
+                    val text = try {
+                        OcrText.clean(ocr.recognize(bitmap)).takeIf { it.isNotBlank() }
+                    } finally {
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                    }
+                    currentCoroutineContext().ensureActive()
+                    photoDao.saveOcr(photo.mediaStoreId, text, text?.let(OcrText::normalized))
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Log.w(TAG, "OCR failed for photo id=${photo.mediaStoreId}", e)
+                    photoDao.recordOcrFailure(photo.mediaStoreId)
+                }
+            }
+
+            if (!storageManager.areAllModelsReady()) {
+                if (ocrBatch.isEmpty()) break
+                continue
+            }
             val batch = photoDao.getNextPendingBatch(limit = MICRO_BATCH_SIZE)
+            if (batch.isEmpty() && ocrBatch.isNotEmpty()) continue
             if (batch.isEmpty()) break
 
             val total = photoDao.observeTotalCount().first()
@@ -139,7 +180,13 @@ class PhotoIndexingWorker @AssistedInject constructor(
                 photoDao.resetStuckProcessingToPending()
                 break
             }
-            val bitmap = decodeDownsampledBitmap(Uri.parse(photo.contentUri), MAX_DECODE_DIMENSION)
+            if (!photo.caption.isNullOrBlank()) {
+                results.add(photo to photo.caption)
+                continue
+            }
+            val bitmap = withContext(Dispatchers.IO) {
+                decodeDownsampledBitmap(Uri.parse(photo.contentUri), MAX_DECODE_DIMENSION)
+            }
             if (bitmap == null) {
                 Log.e(TAG, "Bitmap decoder returned null for photo id=${photo.mediaStoreId}, uri=${photo.contentUri}")
                 photoDao.markPhotoFailed(photo.mediaStoreId)
@@ -173,7 +220,7 @@ class PhotoIndexingWorker @AssistedInject constructor(
     private suspend fun embedAndPersistBatch(captioned: List<Pair<PhotoEntity, String>>, total: Int) {
         val now = System.currentTimeMillis()
         for ((photo, caption) in captioned) {
-            val searchableText = listOfNotNull(caption, photo.userNotes)
+            val searchableText = listOfNotNull(caption, photo.userNotes, photo.ocrText?.take(OCR_EMBED_CHARS))
                 .joinToString(" ")
                 .trim()
             val embedding = textEmbedder.embed(searchableText)
@@ -190,6 +237,7 @@ class PhotoIndexingWorker @AssistedInject constructor(
     }
 
     private suspend fun publishIndexingProgress(indexed: Int, total: Int, stage: String) {
+        setForeground(createForegroundInfo(indexed, total))
         setProgress(
             workDataOf(
                 KEY_PROGRESS_INDEXED to indexed,
@@ -260,12 +308,26 @@ class PhotoIndexingWorker @AssistedInject constructor(
     }
 
     private fun createForegroundInfo(indexed: Int, total: Int): ForegroundInfo {
+        val openApp = PendingIntent.getActivity(
+            applicationContext, 0,
+            Intent(applicationContext, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val pause = PendingIntent.getBroadcast(
+            applicationContext, NOTIFICATION_ID,
+            Intent(applicationContext, IndexingNotificationReceiver::class.java)
+                .setAction(IndexingNotificationReceiver.ACTION_PAUSE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle(applicationContext.getString(R.string.indexing_notification_title))
             .setContentText(applicationContext.getString(R.string.indexing_status_format, indexed, total))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setContentIntent(openApp)
+            .addAction(0, applicationContext.getString(R.string.model_download_pause), pause)
             .setProgress(total.coerceAtLeast(1), indexed.coerceAtMost(total), total == 0)
             .build()
 
@@ -293,6 +355,7 @@ class PhotoIndexingWorker @AssistedInject constructor(
     }
 
     companion object {
+        private val workerLock = Mutex()
         const val UNIQUE_WORK_NAME = "photo_indexing_work"
         const val PERIODIC_WORK_NAME = "photo_indexing_periodic_work"
         const val KEY_ERROR = "indexing_error"
@@ -301,11 +364,15 @@ class PhotoIndexingWorker @AssistedInject constructor(
         const val KEY_PROGRESS_STAGE = "indexing_progress_stage"
         const val MICRO_BATCH_SIZE = 10
         private const val MAX_DECODE_DIMENSION = 512
+        private const val OCR_MAX_DIMENSION = 1600
+        private const val OCR_BATCH_SIZE = 3
+        private const val OCR_EMBED_CHARS = 1200
         private const val CHANNEL_ID = "offline_gallery_photo_indexing"
         private const val NOTIFICATION_ID = 1002
         private const val TAG = "PhotoIndexingWorker"
         private const val MAX_ERROR_LENGTH = 2_000
         private const val STAGE_CAPTIONING = "Captioning photos"
+        private const val STAGE_OCR = "Reading text from images"
         private const val STAGE_EMBEDDING = "Building search vectors"
     }
 }

@@ -4,6 +4,7 @@ import com.example.offlinegallery.data.local.db.entities.PhotoFtsMatch
 import com.example.offlinegallery.domain.model.SearchResult
 import com.example.offlinegallery.domain.repository.SearchRepository
 import com.example.offlinegallery.ml.embedding.TextEmbedder
+import com.example.offlinegallery.ml.ocr.OcrText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -96,6 +97,9 @@ class HybridSearchUseCase @Inject constructor(
         val ftsDeferred = async(Dispatchers.IO) {
             if (ftsQuery.isEmpty()) emptyList() else searchRepository.searchFts(ftsQuery)
         }
+        val exactDeferred = async(Dispatchers.IO) {
+            searchRepository.findExactOcrMatches(OcrText.normalized(trimmed.take(512)), limit)
+        }
 
         val semanticDeferred = async(Dispatchers.Default) {
             if (!textEmbedder.isModelAvailable()) {
@@ -111,12 +115,17 @@ class HybridSearchUseCase @Inject constructor(
         val ftsMatches = ftsDeferred.await()
         val (semanticAvailable, semanticScores) = semanticDeferred.await()
 
-        val fused = fuseHybridScores(
+        val exactIds = exactDeferred.await()
+        val exactSet = exactIds.toHashSet()
+        val ranked = fuseHybridScores(
             ftsMatches = ftsMatches,
             semanticScores = semanticScores,
             semanticAvailable = semanticAvailable,
             limit = limit
         )
+        val fused = (exactIds.map { id ->
+            FusedCandidate(id, 1f, 1f, semanticScores[id] ?: 0f)
+        } + ranked.filterNot { it.mediaStoreId in exactSet }).take(limit)
         if (fused.isEmpty()) return@coroutineScope emptyList()
 
         val photosById = searchRepository.getPhotosByIds(fused.map { it.mediaStoreId })
@@ -126,7 +135,8 @@ class HybridSearchUseCase @Inject constructor(
                 photo = photo,
                 finalScore = candidate.finalScore,
                 ftsScore = candidate.ftsScore,
-                semanticScore = candidate.semanticScore
+                semanticScore = candidate.semanticScore,
+                exactTextMatch = candidate.mediaStoreId in exactSet
             )
         }
     }

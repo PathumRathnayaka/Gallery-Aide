@@ -88,21 +88,22 @@ private fun readSubtitles(context: Context, uri: Uri): List<SubtitleCue> {
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun VideoPlayerRoute(videoId: Long, onBack: () -> Unit) {
+fun VideoPlayerRoute(videoId: Long, onBack: () -> Unit, sourceUri: Uri? = null) {
     val context = LocalContext.current
     val activity = context.activity()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val source = remember(videoId, sourceUri) { sourceUri ?: videoUri(videoId) }
     val prefs = remember(context) { context.getSharedPreferences("subtitle_style", Context.MODE_PRIVATE) }
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val title by produceState<String?>(null, videoId) {
+    val title by produceState<String?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                context.contentResolver.query(videoUri(videoId), arrayOf(android.provider.MediaStore.Video.Media.DISPLAY_NAME), null, null, null)
+                context.contentResolver.query(source, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { if (it.moveToFirst()) it.getString(0) else null }
             }.getOrNull()
         }
     }
-    val player = remember(context, videoId) {
+    val player = remember(context, source) {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderers).build()
     }
@@ -197,7 +198,7 @@ fun VideoPlayerRoute(videoId: Long, onBack: () -> Unit) {
             }
         }
         player.addListener(listener)
-        player.setMediaItem(MediaItem.fromUri(videoUri(videoId)), position)
+        player.setMediaItem(MediaItem.fromUri(source), position)
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> { player.prepare(); player.playWhenReady = playWhenReady }
@@ -230,7 +231,10 @@ fun VideoPlayerRoute(videoId: Long, onBack: () -> Unit) {
     val cue = if (subtitleEnabled) SubtitleParser.at(cues, position - offsetMs) else null
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
-            factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player } },
+            factory = { ctx ->
+                (android.view.LayoutInflater.from(ctx).inflate(R.layout.video_player_surface, null) as PlayerView)
+                    .apply { this.player = player }
+            },
             modifier = Modifier.fillMaxSize(),
             update = { view ->
                 view.subtitleView?.apply {

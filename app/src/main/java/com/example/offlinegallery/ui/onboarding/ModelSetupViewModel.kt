@@ -1,6 +1,11 @@
 package com.example.offlinegallery.ui.onboarding
 
 import androidx.lifecycle.ViewModel
+import android.net.Uri
+import com.example.offlinegallery.data.modelmanager.LocalModelImporter
+import com.example.offlinegallery.worker.PhotoIndexingScheduler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import com.example.offlinegallery.data.modelmanager.ModelProvisioningScheduler
@@ -37,8 +42,31 @@ data class ModelSetupUiState(
 class ModelSetupViewModel @Inject constructor(
     private val storageManager: ModelStorageManager,
     private val preferencesRepository: UserPreferencesRepository,
-    private val scheduler: ModelProvisioningScheduler
+    private val scheduler: ModelProvisioningScheduler,
+    private val importer: LocalModelImporter,
+    private val indexing: PhotoIndexingScheduler
 ) : ViewModel() {
+
+    val importState = MutableStateFlow<String?>(null)
+    val importError = MutableStateFlow<String?>(null)
+
+    fun importModel(id: String, uri: Uri) {
+        if (importState.value != null || uiState.value.isDownloading) return
+        importState.value = id
+        viewModelScope.launch {
+            importError.value = null
+            try {
+                importer.import(id, uri)
+                indexing.scheduleIfReady()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                importError.value = e.message ?: "Could not import model"
+            } finally {
+                importState.value = null
+            }
+        }
+    }
 
     val uiState: StateFlow<ModelSetupUiState> = combine(
         storageManager.snapshot,

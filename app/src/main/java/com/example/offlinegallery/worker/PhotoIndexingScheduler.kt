@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -67,7 +68,7 @@ class PhotoIndexingScheduler @Inject constructor(
         scope.launch {
             val prefs = preferencesRepository.getSnapshot()
             val modelsReady = storageManager.areAllModelsReady()
-            if (prefs.indexingPaused || !modelsReady) {
+            if (prefs.indexingPaused) {
                 Log.i(TAG, "Not scheduling indexing: paused=${prefs.indexingPaused}, modelsReady=$modelsReady")
                 return@launch
             }
@@ -79,10 +80,16 @@ class PhotoIndexingScheduler @Inject constructor(
 
     fun pauseIndexing() {
         scope.launch {
-            Log.i(TAG, "User requested indexing pause; cancelling ${PhotoIndexingWorker.UNIQUE_WORK_NAME}")
-            preferencesRepository.setIndexingPaused(true)
-            workManager.cancelUniqueWork(PhotoIndexingWorker.UNIQUE_WORK_NAME)
+            pauseIndexingAndWait()
         }
+    }
+
+    suspend fun pauseIndexingAndWait() = withContext(Dispatchers.IO) {
+        Log.i(TAG, "User requested indexing pause")
+        preferencesRepository.setIndexingPaused(true)
+        workManager.cancelUniqueWork(PhotoIndexingWorker.UNIQUE_WORK_NAME).result.get()
+        workManager.cancelUniqueWork(PhotoIndexingWorker.PERIODIC_WORK_NAME).result.get()
+        Unit
     }
 
     fun resumeIndexing() {
@@ -90,10 +97,8 @@ class PhotoIndexingScheduler @Inject constructor(
             Log.i(TAG, "User requested indexing resume")
             preferencesRepository.setIndexingPaused(false)
             val prefs = preferencesRepository.getSnapshot()
-            if (storageManager.areAllModelsReady()) {
-                enqueueImmediate(prefs.requireChargingForIndexing)
-                ensurePeriodicScheduled(prefs.requireChargingForIndexing)
-            }
+            enqueueImmediate(prefs.requireChargingForIndexing)
+            ensurePeriodicScheduled(prefs.requireChargingForIndexing)
         }
     }
 
@@ -102,7 +107,7 @@ class PhotoIndexingScheduler @Inject constructor(
             Log.i(TAG, "Updating charging constraint to requireCharging=$requireCharging")
             preferencesRepository.setRequireChargingForIndexing(requireCharging)
             val prefs = preferencesRepository.getSnapshot()
-            if (!prefs.indexingPaused && storageManager.areAllModelsReady()) {
+            if (!prefs.indexingPaused) {
                 // Replace the existing one-time request so the updated charging constraint takes effect.
                 enqueueImmediate(requireCharging, policy = ExistingWorkPolicy.REPLACE)
                 ensurePeriodicScheduled(requireCharging, policy = ExistingPeriodicWorkPolicy.UPDATE)

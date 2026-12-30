@@ -10,6 +10,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -36,10 +39,13 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -58,12 +64,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -86,7 +95,8 @@ import com.example.offlinegallery.worker.IndexingWorkSnapshot
 fun GalleryRoute(
     onPhotoClick: (Long, List<Long>) -> Unit,
     onSearchClick: () -> Unit,
-    onVideosClick: () -> Unit,
+    selectedTab: GalleryTab,
+    onTabSelected: (GalleryTab) -> Unit,
     onSettingsClick: () -> Unit,
     viewModel: GalleryViewModel = hiltViewModel(),
     modelSetupViewModel: ModelSetupViewModel = hiltViewModel()
@@ -95,6 +105,12 @@ fun GalleryRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val modelSetupState by modelSetupViewModel.uiState.collectAsStateWithLifecycle()
     var showModelSheet by remember { mutableStateOf(false) }
+    var selectedAlbum by rememberSaveable { mutableStateOf<String?>(null) }
+    val visiblePhotos = remember(uiState.sections, selectedAlbum) {
+        uiState.sections.flatMap { it.photos }.filter {
+            selectedAlbum == null || it.bucketName.orEmpty() == selectedAlbum
+        }
+    }
 
     val mediaPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -117,15 +133,29 @@ fun GalleryRoute(
         hasPermission = granted
     }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
     LaunchedEffect(hasPermission) {
         if (hasPermission) {
             viewModel.onPermissionGranted()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                val prompts = context.getSharedPreferences("notification_prompt", android.content.Context.MODE_PRIVATE)
+                if (!prompts.getBoolean("requested", false)) {
+                    prompts.edit().putBoolean("requested", true).apply()
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
         }
     }
 
     BackHandler(enabled = uiState.isSelectionMode) {
         viewModel.clearSelection()
     }
+    BackHandler(enabled = selectedAlbum != null && !uiState.isSelectionMode) { selectedAlbum = null }
 
     val launchDelete = rememberPhotoDeleteController(onDeleted = viewModel::onPhotosDeleted)
 
@@ -141,12 +171,16 @@ fun GalleryRoute(
             context.startActivity(intent)
         },
         onRefresh = { viewModel.syncGallery() },
-        onGroupingModeChange = viewModel::setGroupingMode,
+        selectedTab = selectedTab,
+        selectedAlbum = selectedAlbum,
+        onTabSelected = { selectedAlbum = null; onTabSelected(it) },
+        onAlbumClick = { selectedAlbum = it },
+        onAlbumBack = { selectedAlbum = null },
         onPhotoClick = { mediaStoreId ->
             if (uiState.isSelectionMode) {
                 viewModel.togglePhotoSelection(mediaStoreId)
             } else {
-                onPhotoClick(mediaStoreId, uiState.sections.flatMap { it.photos }.map { it.mediaStoreId })
+                onPhotoClick(mediaStoreId, visiblePhotos.map { it.mediaStoreId })
             }
         },
         onPhotoLongClick = viewModel::togglePhotoSelection,
@@ -171,20 +205,15 @@ fun GalleryRoute(
             launchDelete(targets)
         },
         onSearchClick = onSearchClick,
-        onVideosClick = onVideosClick,
         onOpenModelSetup = { showModelSheet = true },
         onOpenAiSettings = onSettingsClick,
         onToggleIndexingPaused = viewModel::toggleIndexingPaused,
-        onStartOrResumeModelDownload = modelSetupViewModel::startOrResumeDownload,
-        onPauseModelDownload = modelSetupViewModel::pauseDownload
     )
 
     if (showModelSheet) {
         ModelSetupSheet(
             uiState = modelSetupState,
-            onWifiOnlyChanged = modelSetupViewModel::setWifiOnly,
-            onStartOrResume = modelSetupViewModel::startOrResumeDownload,
-            onPause = modelSetupViewModel::pauseDownload,
+            viewModel = modelSetupViewModel,
             onDismiss = { showModelSheet = false }
         )
     }
@@ -201,7 +230,11 @@ fun GalleryScreen(
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
-    onGroupingModeChange: (GalleryGroupingMode) -> Unit,
+    selectedTab: GalleryTab,
+    selectedAlbum: String?,
+    onTabSelected: (GalleryTab) -> Unit,
+    onAlbumClick: (String) -> Unit,
+    onAlbumBack: () -> Unit,
     onPhotoClick: (Long) -> Unit,
     onPhotoLongClick: (Long) -> Unit,
     onSelectAll: () -> Unit,
@@ -209,14 +242,14 @@ fun GalleryScreen(
     onShareSelected: () -> Unit,
     onDeleteSelected: () -> Unit,
     onSearchClick: () -> Unit,
-    onVideosClick: () -> Unit,
     onOpenModelSetup: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onToggleIndexingPaused: () -> Unit,
-    onStartOrResumeModelDownload: () -> Unit,
-    onPauseModelDownload: () -> Unit
 ) {
     Scaffold(
+        bottomBar = {
+            if (!uiState.isSelectionMode) GalleryBottomBar(selectedTab, onTabSelected)
+        },
         topBar = {
             if (uiState.isSelectionMode) {
                 TopAppBar(
@@ -258,12 +291,24 @@ fun GalleryScreen(
                     }
                 )
             } else {
+                val compact = LocalConfiguration.current.screenWidthDp < 480 ||
+                    LocalConfiguration.current.fontScale > 1.2f
+                var showMenu by remember { mutableStateOf(false) }
                 TopAppBar(
-                    title = { Text(text = stringResource(R.string.app_name)) },
-                    actions = {
-                        IconButton(onClick = onVideosClick) {
-                            Icon(Icons.Outlined.VideoLibrary, contentDescription = stringResource(R.string.videos))
+                    title = {
+                        Text(
+                            text = selectedAlbum?.ifBlank { stringResource(R.string.unknown_folder) }
+                                ?: stringResource(if (selectedTab == GalleryTab.ALBUMS) R.string.albums_tab else R.string.photos_tab),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        if (selectedAlbum != null) IconButton(onClick = onAlbumBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(R.string.back))
                         }
+                    },
+                    actions = {
                         if (hasPermission) {
                             IconButton(onClick = onSearchClick) {
                                 Icon(
@@ -272,7 +317,7 @@ fun GalleryScreen(
                                 )
                             }
                         }
-                        IconButton(onClick = onOpenModelSetup) {
+                        if (!compact) IconButton(onClick = onOpenModelSetup) {
                             Icon(
                                 imageVector = if (modelSetupState.snapshot.allModelsReady) {
                                     Icons.Outlined.CloudDone
@@ -288,12 +333,25 @@ fun GalleryScreen(
                                 contentDescription = stringResource(R.string.settings_title)
                             )
                         }
-                        if (hasPermission) {
+                        if (hasPermission && !compact) {
                             IconButton(onClick = onRefresh, enabled = !uiState.isSyncing) {
                                 Icon(
                                     imageVector = Icons.Outlined.Refresh,
                                     contentDescription = stringResource(R.string.refresh_gallery)
                                 )
+                            }
+                        }
+                        if (compact) {
+                            Box {
+                                IconButton(onClick = { showMenu = true }) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.more))
+                                }
+                                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.model_setup_title)) },
+                                        onClick = { showMenu = false; onOpenModelSetup() })
+                                    if (hasPermission) DropdownMenuItem(text = { Text(stringResource(R.string.refresh_gallery)) },
+                                        onClick = { showMenu = false; onRefresh() })
+                                }
                             }
                         }
                     }
@@ -329,10 +387,7 @@ fun GalleryScreen(
             IndexingStatusStrip(
                 stats = uiState.indexingStats,
                 indexingPaused = uiState.indexingPaused,
-                modelsReady = modelSetupState.snapshot.allModelsReady,
-                groupingMode = uiState.groupingMode,
-                onToggleIndexingPaused = onToggleIndexingPaused,
-                onGroupingModeChange = onGroupingModeChange
+                onToggleIndexingPaused = onToggleIndexingPaused
             )
 
             IndexingWorkProgress(
@@ -343,9 +398,7 @@ fun GalleryScreen(
 
             ModelSetupBanner(
                 uiState = modelSetupState,
-                onOpenSetup = onOpenModelSetup,
-                onStartOrResume = onStartOrResumeModelDownload,
-                onPause = onPauseModelDownload
+                onOpenSetup = onOpenModelSetup
             )
 
             uiState.errorMessage?.let { error ->
@@ -357,7 +410,14 @@ fun GalleryScreen(
                 )
             }
 
-            if (uiState.sections.isEmpty() && !uiState.isSyncing) {
+            if (selectedTab == GalleryTab.ALBUMS && selectedAlbum == null) {
+                AlbumGrid(
+                    photos = uiState.sections.flatMap { it.photos },
+                    onAlbumClick = onAlbumClick,
+                    onAllPhotos = { onTabSelected(GalleryTab.PHOTOS) },
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (uiState.sections.isEmpty() && !uiState.isSyncing) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -370,7 +430,10 @@ fun GalleryScreen(
                 }
             } else {
                 GroupedPhotoGrid(
-                    sections = uiState.sections,
+                    sections = if (selectedAlbum == null) uiState.sections else uiState.sections.mapNotNull { section ->
+                        val photos = section.photos.filter { it.bucketName.orEmpty() == selectedAlbum }
+                        if (photos.isEmpty()) null else section.copy(photos = photos)
+                    },
                     inSelectionMode = uiState.isSelectionMode,
                     selectedPhotoIds = uiState.selectedPhotoIds,
                     onPhotoClick = onPhotoClick,
@@ -431,23 +494,18 @@ private fun IndexingWorkProgress(
 private fun IndexingStatusStrip(
     stats: IndexingStats,
     indexingPaused: Boolean,
-    modelsReady: Boolean,
-    groupingMode: GalleryGroupingMode,
-    onToggleIndexingPaused: () -> Unit,
-    onGroupingModeChange: (GalleryGroupingMode) -> Unit
+    onToggleIndexingPaused: () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(
                         R.string.indexing_status_format,
@@ -455,9 +513,10 @@ private fun IndexingStatusStrip(
                         stats.totalPhotos
                     ),
                     style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (modelsReady && stats.indexedPhotos < stats.totalPhotos) {
+                if (stats.indexedPhotos < stats.totalPhotos) {
                     IconButton(onClick = onToggleIndexingPaused) {
                         Icon(
                             imageVector = if (indexingPaused) {
@@ -473,18 +532,6 @@ private fun IndexingStatusStrip(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = groupingMode == GalleryGroupingMode.BY_DATE,
-                    onClick = { onGroupingModeChange(GalleryGroupingMode.BY_DATE) },
-                    label = { Text(text = stringResource(R.string.group_by_date)) }
-                )
-                FilterChip(
-                    selected = groupingMode == GalleryGroupingMode.BY_FOLDER,
-                    onClick = { onGroupingModeChange(GalleryGroupingMode.BY_FOLDER) },
-                    label = { Text(text = stringResource(R.string.group_by_folder)) }
-                )
-            }
         }
     }
 }

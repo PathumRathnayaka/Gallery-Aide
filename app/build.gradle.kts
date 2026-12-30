@@ -86,8 +86,8 @@ dependencies {
 
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.androidx.datastore.preferences)
     implementation(libs.okhttp)
+    implementation(libs.androidx.datastore.preferences)
     implementation(libs.onnxruntime.android)
 
     implementation(libs.room.runtime)
@@ -98,12 +98,13 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.room.testing)
-    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.org.json)
 
     androidTestImplementation(libs.androidx.junit)

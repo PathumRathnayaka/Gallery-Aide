@@ -37,6 +37,17 @@ class PhotoDaoFtsTest {
     }
 
     @Test
+    fun ocrUpdatesAreSearchableAsExactPhrases() = runBlocking {
+        photoDao.insertIgnore(listOf(PhotoEntity(
+            mediaStoreId = 30L, contentUri = "content://media/30", dateAdded = 300L, dateModified = 300L
+        )))
+        photoDao.saveOcr(30L, "Invoice 123 paid", "invoice 123 paid")
+        assertEquals(listOf(30L), photoDao.findExactOcrMatches("invoice 123", 10))
+        assertEquals(emptyList<Long>(), photoDao.findExactOcrMatches("invoice 12", 10))
+        assertEquals(listOf(30L), photoDao.searchFts("paid").map { it.mediaStoreId })
+    }
+
+    @Test
     fun insertingAndDeletingPhotosKeepsFts5Synced() = runBlocking {
         photoDao.insertIgnore(
             listOf(

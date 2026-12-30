@@ -12,7 +12,8 @@ data class PhotoItem(
     val caption: String?,
     val userNotes: String?,
     val indexStatus: IndexStatus,
-    val indexedAt: Long?
+    val indexedAt: Long?,
+    val ocrText: String? = null
 )
 
 /** Summary counts for the gallery indexing progress banner. */

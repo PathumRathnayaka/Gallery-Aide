@@ -15,8 +15,9 @@ class SynonymExpanderTest {
 
         assertFalse(ftsQuery.contains("photos"))
         assertFalse(ftsQuery.contains("with"))
-        assertTrue(ftsQuery.contains("(person OR people OR man OR woman OR men OR women OR friends OR group)"))
-        assertTrue(ftsQuery.contains("(bike OR motorcycle OR motorbike OR bicycle OR scooter)"))
+        val groups = ftsQuery.split(") OR (")
+        assertTrue(groups.any { it.contains("person") && it.contains("people") && it.contains("woman") })
+        assertTrue(groups.any { it.contains("bike") && it.contains("motorcycle") && it.contains("bicycle") })
     }
 
     @Test

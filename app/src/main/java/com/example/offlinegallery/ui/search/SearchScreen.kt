@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -35,7 +34,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -56,7 +54,6 @@ import com.example.offlinegallery.ui.common.DeleteTarget
 import com.example.offlinegallery.ui.common.SelectablePhotoTile
 import com.example.offlinegallery.ui.common.ShareHelper
 import com.example.offlinegallery.ui.common.rememberPhotoDeleteController
-import kotlin.math.roundToInt
 
 /** Stateful route for hybrid semantic + lexical photo search with multi-select sharing. */
 @Composable
@@ -355,30 +352,13 @@ private fun SearchResultsGrid(
             items = results,
             key = { it.photo.mediaStoreId }
         ) { result ->
-            val scorePercent = (result.finalScore * 100f).roundToInt().coerceIn(0, 100)
             SelectablePhotoTile(
                 contentUri = result.photo.contentUri,
                 contentDescription = result.photo.caption ?: result.photo.displayName,
                 inSelectionMode = inSelectionMode,
                 isSelected = result.photo.mediaStoreId in selectedPhotoIds,
                 onClick = { onPhotoClick(result.photo.mediaStoreId) },
-                onLongClick = { onPhotoLongClick(result.photo.mediaStoreId) },
-                badgeContent = {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(4.dp)
-                    ) {
-                        Text(
-                            text = "$scorePercent%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                        )
-                    }
-                }
+                onLongClick = { onPhotoLongClick(result.photo.mediaStoreId) }
             )
         }
     }

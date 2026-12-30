@@ -14,6 +14,7 @@ import com.example.offlinegallery.domain.model.IndexStatus
     tableName = "photos",
     indices = [
         Index(value = ["index_status"], name = "idx_photos_status"),
+        Index(value = ["ocr_status"], name = "idx_photos_ocr_status"),
         Index(value = ["date_added"], orders = [Index.Order.DESC], name = "idx_photos_date")
     ]
 )
@@ -56,7 +57,11 @@ data class PhotoEntity(
     val retryCount: Int = 0,
 
     @ColumnInfo(name = "indexed_at")
-    val indexedAt: Long? = null
+    val indexedAt: Long? = null,
+    @ColumnInfo(name = "ocr_text") val ocrText: String? = null,
+    @ColumnInfo(name = "ocr_normalized") val ocrNormalized: String? = null,
+    @ColumnInfo(name = "ocr_status", defaultValue = "0") val ocrStatus: Int = 0,
+    @ColumnInfo(name = "ocr_attempts", defaultValue = "0") val ocrAttempts: Int = 0
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -73,7 +78,9 @@ data class PhotoEntity(
             embedding.contentEquals(other.embedding) &&
             indexStatus == other.indexStatus &&
             retryCount == other.retryCount &&
-            indexedAt == other.indexedAt
+            indexedAt == other.indexedAt &&
+            ocrText == other.ocrText && ocrNormalized == other.ocrNormalized &&
+            ocrStatus == other.ocrStatus && ocrAttempts == other.ocrAttempts
     }
 
     override fun hashCode(): Int {
@@ -90,6 +97,10 @@ data class PhotoEntity(
         result = 31 * result + indexStatus.hashCode()
         result = 31 * result + retryCount
         result = 31 * result + (indexedAt?.hashCode() ?: 0)
+        result = 31 * result + (ocrText?.hashCode() ?: 0)
+        result = 31 * result + (ocrNormalized?.hashCode() ?: 0)
+        result = 31 * result + ocrStatus
+        result = 31 * result + ocrAttempts
         return result
     }
 }

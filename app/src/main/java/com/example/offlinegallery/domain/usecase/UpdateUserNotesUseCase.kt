@@ -28,7 +28,7 @@ class UpdateUserNotesUseCase @Inject constructor(
             photoDao.getPhotoByIdOnce(mediaStoreId)
         } ?: return
 
-        val searchableText = listOfNotNull(updatedPhoto.caption, updatedPhoto.userNotes)
+        val searchableText = listOfNotNull(updatedPhoto.caption, updatedPhoto.userNotes, updatedPhoto.ocrText?.take(1200))
             .joinToString(" ")
             .trim()
 

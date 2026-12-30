@@ -26,3 +26,15 @@ key.properties
 # OS files
 .DS_Store
 Thumbs.db
+
+# Generated Android packages and release output
+*.apk
+*.aab
+*.apks
+/app/release/
+
+# Android Studio captures and local diagnostics
+/captures/
+*.log
+*.hprof
+.cxx/

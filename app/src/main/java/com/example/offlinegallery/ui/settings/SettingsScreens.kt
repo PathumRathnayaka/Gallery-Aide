@@ -29,6 +29,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -45,6 +48,7 @@ import com.example.offlinegallery.data.modelmanager.ModelManifest
 import com.example.offlinegallery.data.preferences.UserPreferences
 import com.example.offlinegallery.data.preferences.UserPreferencesRepository
 import com.example.offlinegallery.ui.onboarding.ModelSetupViewModel
+import com.example.offlinegallery.ui.onboarding.ModelSetupSheet
 import com.example.offlinegallery.worker.PhotoIndexingScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -153,12 +157,8 @@ fun OfflineAiSettingsRoute(
 ) {
     val prefs by settings.prefs.collectAsStateWithLifecycle()
     val modelState by models.uiState.collectAsStateWithLifecycle()
+    var showModels by remember { mutableStateOf(false) }
     SettingsPage(stringResource(R.string.offline_ai_settings), onBack) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.model_wifi_only)) },
-            trailingContent = { Switch(prefs.wifiOnlyDownload, models::setWifiOnly) }
-        )
-        HorizontalDivider()
         ListItem(
             headlineContent = { Text(stringResource(R.string.indexing_require_charging)) },
             trailingContent = { Switch(prefs.requireChargingForIndexing, settings::setChargingOnly) }
@@ -170,11 +170,12 @@ fun OfflineAiSettingsRoute(
         )
         if (!modelState.snapshot.allModelsReady) {
             Button(
-                onClick = if (modelState.isDownloading) models::pauseDownload else models::startOrResumeDownload,
+                onClick = { showModels = true },
                 modifier = Modifier.padding(horizontal = 16.dp)
-            ) { Text(stringResource(if (modelState.isDownloading) R.string.model_download_pause else R.string.model_download_resume)) }
+            ) { Text(stringResource(R.string.model_setup_banner_action)) }
         }
     }
+    if (showModels) ModelSetupSheet(modelState, { showModels = false }, models)
 }
 
 @Composable
@@ -198,6 +199,7 @@ fun StorageSettingsRoute(onBack: () -> Unit, settings: SettingsViewModel = hiltV
                     Formatter.formatFileSize(context, data.databaseBytes + data.modelBytes)
                 )
                 StorageRow(stringResource(R.string.caption_storage), Formatter.formatFileSize(context, data.payload.captionBytes))
+                StorageRow(stringResource(R.string.ocr_storage), Formatter.formatFileSize(context, data.payload.ocrBytes))
                 StorageRow(stringResource(R.string.embedding_storage), Formatter.formatFileSize(context, data.payload.embeddingBytes))
                 StorageRow(stringResource(R.string.database_storage), Formatter.formatFileSize(context, data.databaseBytes))
                 StorageRow(stringResource(R.string.model_storage), Formatter.formatFileSize(context, data.modelBytes))

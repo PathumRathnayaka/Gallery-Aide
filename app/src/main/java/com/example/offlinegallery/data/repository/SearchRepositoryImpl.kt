@@ -35,6 +35,11 @@ class SearchRepositoryImpl @Inject constructor(
         ensureCacheLoaded()
     }
 
+    override suspend fun findExactOcrMatches(normalized: String, limit: Int): List<Long> =
+        withContext(Dispatchers.IO) {
+            if (normalized.isBlank()) emptyList() else photoDao.findExactOcrMatches(normalized, limit)
+        }
+
     override fun invalidateVectorCache() {
         cachedVectors = null
     }
@@ -97,5 +102,6 @@ private fun PhotoEntity.toSearchPhotoItem(): PhotoItem = PhotoItem(
     caption = caption,
     userNotes = userNotes,
     indexStatus = indexStatus,
-    indexedAt = indexedAt
+    indexedAt = indexedAt,
+    ocrText = ocrText
 )

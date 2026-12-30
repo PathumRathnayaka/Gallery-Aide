@@ -38,6 +38,7 @@ data class PhotoEmbeddingRow(
 data class IndexPayloadSize(
     @ColumnInfo(name = "caption_bytes") val captionBytes: Long,
     @ColumnInfo(name = "embedding_bytes") val embeddingBytes: Long,
+    @ColumnInfo(name = "ocr_bytes") val ocrBytes: Long,
     @ColumnInfo(name = "indexed_count") val indexedCount: Long
 )
 
@@ -45,14 +46,71 @@ data class IndexPayloadSize(
 @Dao
 interface PhotoDao {
     @Query("""
+        SELECT * FROM photos WHERE ocr_status = 0
+        ORDER BY CASE WHEN
+            lower(coalesce(bucket_name, '') || ' ' || coalesce(display_name, '')) LIKE '%screenshot%' OR
+            lower(coalesce(bucket_name, '') || ' ' || coalesce(display_name, '')) LIKE '%screen shot%' OR
+            lower(coalesce(bucket_name, '') || ' ' || coalesce(display_name, '')) LIKE '%whatsapp%' OR
+            lower(coalesce(bucket_name, '') || ' ' || coalesce(display_name, '')) LIKE '%document%' OR
+            lower(coalesce(bucket_name, '') || ' ' || coalesce(display_name, '')) LIKE '%scan%' OR
+            lower(coalesce(bucket_name, '') || ' ' || coalesce(display_name, '')) LIKE '%receipt%' OR
+            lower(coalesce(bucket_name, '') || ' ' || coalesce(display_name, '')) LIKE '%telegram%'
+            THEN 0 ELSE 1 END, date_added DESC
+        LIMIT :limit
+    """)
+    suspend fun getOcrBatch(limit: Int): List<PhotoEntity>
+
+    @Query("""
+        UPDATE photos SET ocr_text = :text, ocr_normalized = :normalized,
+            ocr_status = 1, ocr_attempts = 0,
+            index_status = CASE WHEN index_status = :indexedStatus AND :text IS NOT NULL
+                THEN :pendingStatus ELSE index_status END
+        WHERE media_store_id = :id
+    """)
+    suspend fun saveOcr(id: Long, text: String?, normalized: String?,
+        indexedStatus: IndexStatus = IndexStatus.INDEXED, pendingStatus: IndexStatus = IndexStatus.PENDING)
+
+    @Query("""
+        UPDATE photos SET ocr_attempts = ocr_attempts + 1,
+            ocr_status = CASE WHEN ocr_attempts + 1 >= 3 THEN 2 ELSE 0 END
+        WHERE media_store_id = :id
+    """)
+    suspend fun recordOcrFailure(id: Long)
+
+    @RawQuery
+    suspend fun findExactOcrMatchesRaw(query: RoomRawQuery): List<Long>
+
+    suspend fun findExactOcrMatches(normalized: String, limit: Int): List<Long> {
+        if (normalized.isBlank()) return emptyList()
+        return findExactOcrMatchesRaw(RoomRawQuery(
+            sql = """
+                SELECT p.media_store_id FROM photos_fts
+                JOIN photos p ON p.media_store_id = photos_fts.media_store_id
+                WHERE photos_fts MATCH ? AND instr(' ' || p.ocr_normalized || ' ', ' ' || ? || ' ') > 0
+                ORDER BY bm25(photos_fts), p.date_added DESC LIMIT ?
+            """.trimIndent(),
+            onBindStatement = { stmt ->
+                stmt.bindText(1, "\"" + normalized + "\"")
+                stmt.bindText(2, normalized)
+                stmt.bindInt(3, limit)
+            }
+        ))
+    }
+    @Query("""
         SELECT COALESCE(SUM(length(CAST(caption AS BLOB))), 0) AS caption_bytes,
                COALESCE(SUM(length(embedding)), 0) AS embedding_bytes,
+               COALESCE(SUM(length(CAST(ocr_text AS BLOB))), 0) AS ocr_bytes,
                COUNT(CASE WHEN index_status = :indexedStatus THEN 1 END) AS indexed_count
         FROM photos
     """)
     suspend fun getIndexPayloadSize(indexedStatus: IndexStatus = IndexStatus.INDEXED): IndexPayloadSize
 
-    @Query("SELECT * FROM photos ORDER BY date_added DESC")
+    @Query("""
+        SELECT media_store_id, content_uri, date_added, date_modified, display_name, bucket_name,
+            size_bytes, caption, user_notes, NULL AS embedding, index_status, retry_count, indexed_at,
+            NULL AS ocr_text, NULL AS ocr_normalized, ocr_status, ocr_attempts
+        FROM photos ORDER BY date_added DESC
+    """)
     fun observeAllPhotos(): Flow<List<PhotoEntity>>
 
     @Query("SELECT * FROM photos WHERE media_store_id = :mediaStoreId")
@@ -171,6 +229,13 @@ interface PhotoDao {
             display_name = :displayName,
             bucket_name = :bucketName,
             size_bytes = :sizeBytes,
+            caption = NULL,
+            embedding = NULL,
+            indexed_at = NULL,
+            ocr_text = NULL,
+            ocr_normalized = NULL,
+            ocr_status = 0,
+            ocr_attempts = 0,
             index_status = :pendingStatus,
             retry_count = 0
         WHERE media_store_id = :mediaStoreId

@@ -14,7 +14,6 @@
     <!-- Needed for WorkManager foreground notifications (model downloads & indexing) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Needed solely for first-run on-demand AI model downloads -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -28,6 +27,10 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.OfflineGallery">
+
+        <receiver
+            android:name=".worker.IndexingNotificationReceiver"
+            android:exported="false" />
 
         <activity
             android:name=".MainActivity"

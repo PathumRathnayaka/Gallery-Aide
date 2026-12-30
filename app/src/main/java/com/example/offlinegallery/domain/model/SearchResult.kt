@@ -5,5 +5,6 @@ data class SearchResult(
     val photo: PhotoItem,
     val finalScore: Float,
     val ftsScore: Float,
-    val semanticScore: Float
+    val semanticScore: Float,
+    val exactTextMatch: Boolean = false
 )

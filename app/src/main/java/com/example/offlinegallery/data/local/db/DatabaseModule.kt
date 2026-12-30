@@ -25,6 +25,7 @@ object DatabaseModule {
             AppDatabase.DATABASE_NAME
         )
             .setDriver(BundledSQLiteDriver())
+            .addMigrations(AppDatabase.MIGRATION_1_2)
             .setQueryCoroutineContext(Dispatchers.IO)
             .addCallback(AppDatabase.FTS5_CALLBACK)
             .build()

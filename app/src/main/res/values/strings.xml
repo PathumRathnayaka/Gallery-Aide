@@ -1,8 +1,13 @@
 <resources>
     <string name="app_name">Gallery Aide</string>
     <string name="videos">Videos</string>
+    <string name="photos_tab">Photos</string>
+    <string name="albums_tab">Albums</string>
+    <string name="all_photos">All Photos</string>
     <string name="video_permission">Allow video access to browse and play device videos.</string>
     <string name="video_empty">No accessible videos found.</string>
+    <string name="open_video_file">Open file</string>
+    <string name="video_access">Grant video access</string>
     <string name="video_load_failed">Could not play this video. Its format may not be supported.</string>
     <string name="subtitles">Subtitles</string>
     <string name="add_subtitle">Add SRT or VTT file</string>
@@ -63,7 +68,9 @@
 
     <!-- Model Setup & Download -->
     <string name="model_setup_title">Offline AI Models</string>
-    <string name="model_setup_subtitle">Download local models once so search works 100% offline.</string>
+    <string name="model_setup_subtitle">Download models once to enable offline visual captions and semantic search.</string>
+    <string name="local_model_help">Select each model file from local device storage. Files are copied and verified on the device.</string>
+    <string name="import_model">Import</string>
     <string name="model_setup_ready">Offline AI models verified and ready</string>
     <string name="model_setup_banner_action">Setup</string>
     <string name="model_download_start">Download Models</string>
@@ -97,10 +104,11 @@
     <string name="index_storage_summary">View caption, search index and model storage</string>
     <string name="indexed_photos_count">%1$d photos indexed</string>
     <string name="caption_storage">Caption data</string>
+    <string name="ocr_storage">Extracted text</string>
     <string name="embedding_storage">Search vectors</string>
     <string name="database_storage">Gallery database</string>
     <string name="model_storage">AI model files</string>
-    <string name="storage_explanation">Caption and vector sizes are logical data sizes included in the database. The database also contains metadata and the keyword index. Model files are stored separately. Original photos are excluded.</string>
+    <string name="storage_explanation">Caption, extracted text and vector sizes are logical data sizes included in the database. The database also contains metadata and the keyword index. Model files are stored separately. Original photos are excluded.</string>
     <string name="storage_load_failed">Could not measure storage. Please try again.</string>
     <string name="feature_storage_total">Database and models total</string>
     <string name="refresh_storage">Refresh storage</string>
