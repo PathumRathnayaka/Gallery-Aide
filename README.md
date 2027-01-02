@@ -7,6 +7,7 @@ The app downloads its AI model files during setup or imports them from local sto
 ## Contents
 
 - [Features](#features)
+- [App screenshots](#app-screenshots)
 - [Architecture](#architecture)
 - [AI models](#ai-models)
 - [Indexing pipeline](#indexing-pipeline)
@@ -30,6 +31,21 @@ The app downloads its AI model files during setup or imports them from local sto
 - Review model and indexing storage usage in Settings.
 
 Video playback depends on the device's supported codecs. An MKV container does not guarantee that every video or audio codec inside it can play.
+
+## App screenshots
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/gallery1.PNG"><img src="docs/gallery1.PNG" alt="Photos grouped by date with indexing status and bottom navigation" width="220"></a><br><b>Photo gallery</b><br>Browse by date and view indexing progress.</td>
+    <td align="center"><a href="docs/gallery2.PNG"><img src="docs/gallery2.PNG" alt="Search results for men and women" width="220"></a><br><b>Semantic search</b><br>Find photos using natural-language queries.</td>
+    <td align="center"><a href="docs/gallery3.PNG"><img src="docs/gallery3.PNG" alt="Photo search with a different visual description" width="220"></a><br><b>Visual search</b><br>Search for objects and scene descriptions.</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/gallery4.PNG"><img src="docs/gallery4.PNG" alt="Search results for text visible in screenshots" width="220"></a><br><b>Text search</b><br>Find words recognized in screenshots.</td>
+    <td align="center"><a href="docs/gallery5.png"><img src="docs/gallery5.png" alt="Offline AI model setup sheet with download progress and Wi-Fi setting" width="220"></a><br><b>Offline AI setup</b><br>Manage models and download progress.</td>
+    <td></td>
+  </tr>
+</table>
 
 ## Architecture
 
